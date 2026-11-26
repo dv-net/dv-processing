@@ -27,6 +27,9 @@ type Blockchain struct {
 	Litecoin    LitecoinBlockchain
 	BitcoinCash BitcoinCashBlockchain `yaml:"bitcoin_cash"`
 	Dogecoin    DogecoinBlockchain    `yaml:"dogecoin"`
+
+	// TON
+	TON TONBlockchain `yaml:"ton"`
 }
 
 // BackfillThreshold returns the scanner jump threshold for the blockchain,
@@ -57,6 +60,9 @@ func (b Blockchain) BackfillThreshold(blockchain wconstants.BlockchainType) int6
 		return b.BitcoinCash.BackfillThresholdBlocks
 	case wconstants.BlockchainTypeDogecoin:
 		return b.Dogecoin.BackfillThresholdBlocks
+
+	case wconstants.BlockchainTypeTON:
+		return b.TON.BackfillThresholdBlocks
 	}
 
 	return 0
@@ -113,6 +119,12 @@ func (b Blockchain) Available() []wconstants.BlockchainType {
 
 	if b.Dogecoin.Enabled {
 		available = append(available, wconstants.BlockchainTypeDogecoin)
+	}
+
+	// TON
+
+	if b.TON.Enabled {
+		available = append(available, wconstants.BlockchainTypeTON)
 	}
 
 	return available

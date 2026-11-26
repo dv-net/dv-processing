@@ -148,6 +148,10 @@ blockchain:
       login: ""
       secret: ""
       use_tls: true
+  ton:
+    enabled: false
+    network: mainnet
+    backfill_threshold_blocks: 0
 resource_manager:
   enabled: true
   connect:

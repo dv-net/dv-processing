@@ -30,9 +30,14 @@ const (
 	BlockchainTypeLitecoin    BlockchainType = "litecoin"
 	BlockchainTypeBitcoinCash BlockchainType = "bitcoincash"
 	BlockchainTypeDogecoin    BlockchainType = "dogecoin"
+
+	// TON blockchains
+	BlockchainTypeTON BlockchainType = "ton"
 )
 
-// AllBlockchainsStrings returns all blockchain types as a slice of strings
+// AllBlockchains lists the blockchains every owner gets a processing wallet in.
+// TON is left out: dv-signer has no account key for it, so its addresses cannot be
+// derived without the seed, and creating an owner would fail.
 var AllBlockchains = Blockchains{
 	BlockchainTypeTron,
 	BlockchainTypeEthereum,
@@ -61,7 +66,8 @@ func (b BlockchainType) Valid() bool {
 		BlockchainTypeBitcoin,
 		BlockchainTypeLitecoin,
 		BlockchainTypeBitcoinCash,
-		BlockchainTypeDogecoin:
+		BlockchainTypeDogecoin,
+		BlockchainTypeTON:
 		return true
 	}
 	return false
@@ -94,6 +100,8 @@ func (b BlockchainType) GetAssetIdentifier() string {
 		return "bch"
 	case BlockchainTypeDogecoin:
 		return "doge"
+	case BlockchainTypeTON:
+		return "gram"
 	default:
 		return ""
 	}

@@ -12,6 +12,7 @@ import (
 	"github.com/dv-net/dv-processing/internal/models"
 	"github.com/dv-net/dv-processing/pkg/retry"
 	"github.com/dv-net/dv-processing/pkg/utils"
+	"github.com/dv-net/dv-processing/pkg/walletsdk/ton"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/wconstants"
 	addressesv2 "github.com/dv-net/dv-proto/gen/go/eproxy/addresses/v2"
 	"github.com/dv-net/dv-proto/gen/go/eproxy/addresses/v2/addressesv2connect"
@@ -35,9 +36,10 @@ import (
 
 type Service struct {
 	eproxyClient *eproxy.Client
+	ton          *ton.WalletSDK
 }
 
-func New(ctx context.Context, cfg connectrpc_client.Config) (*Service, error) {
+func New(ctx context.Context, cfg connectrpc_client.Config, opts ...Option) (*Service, error) {
 	processingID, ok := ctx.Value(constants.ProcessingIDParamName).(string)
 	if !ok {
 		return nil, fmt.Errorf("undefined processing ID")
@@ -63,6 +65,11 @@ func New(ctx context.Context, cfg connectrpc_client.Config) (*Service, error) {
 
 	svc := &Service{
 		eproxyClient: client,
+		ton:          ton.NewWalletSDK(false),
+	}
+
+	for _, opt := range opts {
+		opt(svc)
 	}
 
 	return svc, nil
@@ -428,6 +435,8 @@ func (s *Service) FindTransactions(ctx context.Context, blockchain wconstants.Bl
 		page++
 	}
 
+	s.normalizeTransactions(blockchain, data...)
+
 	return data, nil
 }
 
@@ -471,6 +480,8 @@ func (s *Service) GetTransactionInfo(ctx context.Context, blockchain wconstants.
 	if tx == nil {
 		return nil, fmt.Errorf("transaction info is nil for hash %s", hash)
 	}
+
+	s.normalizeTransactions(blockchain, tx)
 
 	return tx, nil
 }

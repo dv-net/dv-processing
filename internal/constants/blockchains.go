@@ -37,6 +37,10 @@ func BlockchainTypeToPB(bt wconstants.BlockchainType) commonv1.Blockchain {
 	case wconstants.BlockchainTypeDogecoin:
 		return commonv1.Blockchain_BLOCKCHAIN_DOGECOIN
 
+	// TON
+	case wconstants.BlockchainTypeTON:
+		return commonv1.Blockchain_BLOCKCHAIN_TON
+
 	default:
 		return commonv1.Blockchain_BLOCKCHAIN_UNSPECIFIED
 	}

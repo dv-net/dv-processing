@@ -120,6 +120,10 @@ func (r *CreateTransferRequest) validate(conf *config.Config) error {
 		wconstants.BlockchainTypeOptimism,
 		wconstants.BlockchainTypeLinea:
 		return r.validateEVM()
+	case wconstants.BlockchainTypeTON:
+		// deposits are scanned, but there is no TON transfer FSM yet:
+		// reject here instead of creating a transfer that can never be processed
+		return fmt.Errorf("transfers are not supported for %s yet", r.Blockchain)
 	default:
 		return nil
 	}

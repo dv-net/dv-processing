@@ -262,6 +262,8 @@ func (w *AddressBackfillWorker) isValidAddress(blockchain wconstants.BlockchainT
 		return w.sdk.BCH.ValidateAddress(address)
 	case wconstants.BlockchainTypeDogecoin:
 		return w.sdk.Doge.ValidateAddress(address)
+	case wconstants.BlockchainTypeTON:
+		return w.sdk.TON.ValidateAddress(address)
 	case wconstants.BlockchainTypeEthereum,
 		wconstants.BlockchainTypeBinanceSmartChain,
 		wconstants.BlockchainTypePolygon,

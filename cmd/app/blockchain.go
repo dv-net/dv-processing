@@ -106,7 +106,7 @@ func tronReclaimResourceCMD() *cli.Command {
 			appCtx = context.WithValue(appCtx, constants.ProcessingVersionParamName, systemSvc.SystemVersion(ctx))
 
 			// init explorer proxy service
-			explorerProxySvc, err := eproxy.New(appCtx, conf.ExplorerProxy)
+			explorerProxySvc, err := eproxy.New(appCtx, conf.ExplorerProxy, eproxy.WithTONNetwork(conf.Blockchain.TON.Network == "testnet"))
 			if err != nil {
 				return fmt.Errorf("failed to init eproxy service: %w", err)
 			}

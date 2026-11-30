@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning]https://semver.org/spec/v2.0.0.
 ## Releases
 
 ### Unreleased
+- fix: EVM deposit balance delta verification now counts gas fees paid by the address in the same block for native-coin deposits (a hot-wallet sweep in the deposit's block made the check fail by exactly the sweep fee, blocking the confirmed webhook)
 
 ### [0.9.15] - 2026-11-26
 - Jump scanner to finalized tip and backfill skipped range per address

@@ -13,6 +13,7 @@ import (
 	"github.com/dv-net/dv-processing/pkg/walletsdk/wconstants"
 	transactionsv2 "github.com/dv-net/dv-proto/gen/go/eproxy/transactions/v2"
 	"github.com/dv-net/mx/logger"
+	"github.com/ethereum/go-ethereum/common"
 	"github.com/google/uuid"
 	"github.com/riverqueue/river"
 	"github.com/shopspring/decimal"
@@ -155,8 +156,8 @@ func (s *WebhookWaitingConfirmationsWorker) verifyEVMDepositBalanceDelta(
 	return nil
 }
 
-// sumBlockAssetOutflows totals the amount of assetIdentifier sent out of address
-// by successful transfer events in the given block.
+// sumBlockAssetOutflows totals the amount of assetIdentifier that left address
+// in the given block (see blockAssetOutflows).
 func (s *WebhookWaitingConfirmationsWorker) sumBlockAssetOutflows(
 	ctx context.Context,
 	blockchain wconstants.BlockchainType,
@@ -170,8 +171,26 @@ func (s *WebhookWaitingConfirmationsWorker) sumBlockAssetOutflows(
 		return decimal.Zero, fmt.Errorf("find block transactions: %w", err)
 	}
 
+	return blockAssetOutflows(txs, address, assetIdentifier), nil
+}
+
+// isEVMNativeAsset reports whether assetIdentifier names the chain's native
+// coin (e.g. "eth", "bnb") rather than a token contract address.
+func isEVMNativeAsset(assetIdentifier string) bool {
+	return !common.IsHexAddress(assetIdentifier)
+}
+
+func blockAssetOutflows(txs []*transactionsv2.Transaction, address, assetIdentifier string) decimal.Decimal {
+	native := isEVMNativeAsset(assetIdentifier)
+
 	total := decimal.Zero
 	for _, tx := range txs {
+		if native && strings.EqualFold(tx.GetAddressFrom(), address) {
+			if fee, err := decimal.NewFromString(tx.GetFee()); err == nil && fee.IsPositive() {
+				total = total.Add(fee)
+			}
+		}
+
 		for _, ev := range tx.GetEvents() {
 			if ev.Type == nil || *ev.Type != transactionsv2.EventType_EVENT_TYPE_TRANSFER {
 				continue
@@ -193,7 +212,7 @@ func (s *WebhookWaitingConfirmationsWorker) sumBlockAssetOutflows(
 		}
 	}
 
-	return total, nil
+	return total
 }
 
 type WebhookWaitingConfirmationsWorker struct {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
+	"time"
 
 	"github.com/dv-net/dv-processing/internal/blockchains"
 	"github.com/dv-net/dv-processing/internal/constants"
@@ -41,8 +42,6 @@ import (
 	"github.com/dv-net/mx/transport/connectrpc_transport"
 	"github.com/urfave/cli/v3"
 	"go.akshayshah.org/connectproto"
-	"golang.org/x/net/http2"
-	"golang.org/x/net/http2/h2c"
 	"google.golang.org/protobuf/encoding/protojson"
 )
 
@@ -179,13 +178,8 @@ func startCMD() *cli.Command { //nolint:funlen
 				connectrpc_transport.WithLogger(l),
 				connectrpc_transport.WithConfig(conf.Grpc),
 				connectrpc_transport.WithServices(hdlr.AllServers()...),
-				connectrpc_transport.WithServerHandlerWrapper(
-					func(h http.Handler) http.Handler {
-						return h2c.NewHandler(
-							handler.WithCORS(h),
-							&http2.Server{})
-					},
-				),
+				connectrpc_transport.WithHttpServer(newGRPCHTTPServer(conf.Grpc.Addr)),
+				connectrpc_transport.WithServerHandlerWrapper(handler.WithCORS),
 				connectrpc_transport.WithConnectRPCOptions(
 					connect.WithInterceptors(
 						interceptors.NewSignInterceptor(
@@ -319,4 +313,19 @@ func initWatcherSvc(
 		bs,
 		evDispatcher,
 	), nil
+}
+
+// newGRPCHTTPServer returns the server for the connect-rpc transport. It accepts
+// HTTP/1.1 and unencrypted HTTP/2 (h2c), which gRPC clients use without TLS.
+// The transport sets Handler itself but keeps Addr and timeouts from here.
+func newGRPCHTTPServer(addr string) *http.Server {
+	protocols := new(http.Protocols)
+	protocols.SetHTTP1(true)
+	protocols.SetUnencryptedHTTP2(true)
+
+	return &http.Server{
+		Addr:              addr,
+		ReadHeaderTimeout: 10 * time.Second,
+		Protocols:         protocols,
+	}
 }

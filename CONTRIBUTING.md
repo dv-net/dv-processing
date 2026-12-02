@@ -27,7 +27,7 @@
 
 ### Prerequisites
 
-- **Go 1.24.2+** — [Download](https://go.dev/dl/)
+- **Go 1.26+** — [Download](https://go.dev/dl/)
 - **PostgreSQL** — Database operations
 - **Make** — Build commands
 - **Git** — Version control

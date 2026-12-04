@@ -91,18 +91,6 @@ func (s service) ProcessingID(ctx context.Context) (string, error) {
 	return setting.Value, nil
 }
 
-// SetDvSecretKey set dv admin secret key
-func (s service) SetDvSecretKey(ctx context.Context, secret string) error {
-	set, err := s.store.Settings().SetGlobal(ctx, constants.DVAdminSecretKeyName, secret)
-	if err != nil {
-		return fmt.Errorf("set processing id: %w", err)
-	}
-
-	s.store.Cache().GlobalSettings().Store(constants.DVAdminSecretKeyName, set)
-
-	return nil
-}
-
 func (s service) GetLogs(_ context.Context) ([]logger.MemoryLog, error) {
 	logs := s.logger.LastLogs()
 	return logs, nil

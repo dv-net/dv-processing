@@ -36,10 +36,7 @@ func (s *clientsServer) RegisterHandler(opts ...connect.HandlerOption) (string, 
 // Create - create a new client
 func (s *clientsServer) Create(ctx context.Context, request *connect.Request[clientv1.CreateRequest]) (*connect.Response[clientv1.CreateResponse], error) {
 	res, err := s.bs.Clients().Create(ctx, clients.CreateClientDTO{
-		CallbackURL:    request.Msg.GetCallbackUrl(),
-		BackendVersion: request.Msg.GetBackendVersion(),
-		BackendAddress: request.Msg.BackendIp,
-		BackendDomain:  request.Msg.MerchantDomain,
+		CallbackURL: request.Msg.GetCallbackUrl(),
 	})
 	if err != nil {
 		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("create client: %w", err))

@@ -9,7 +9,6 @@ import (
 	"github.com/dv-net/dv-processing/internal/config"
 	"github.com/dv-net/dv-processing/internal/dispatcher"
 	"github.com/dv-net/dv-processing/internal/eproxy"
-	"github.com/dv-net/dv-processing/internal/madmin"
 	"github.com/dv-net/dv-processing/internal/rmanager"
 	"github.com/dv-net/dv-processing/internal/services/clients"
 	"github.com/dv-net/dv-processing/internal/services/owners"
@@ -48,7 +47,6 @@ type IBaseServices interface { //nolint:interfacebloat
 	BinanceSmartChain() *evm.EVM
 	BCH() *bch.BCH
 	Doge() *doge.Doge
-	MAdmin() *madmin.Service
 	RManager() *rmanager.Service
 	Updater() *updater.Service
 }
@@ -64,7 +62,6 @@ type service struct {
 	eproxy             *eproxy.Service
 	blockchains        *blockchains.Blockchains
 	transfers          *transfers.Service
-	madmin             *madmin.Service
 	rmanager           *rmanager.Service
 	upd                *updater.Service
 }
@@ -81,11 +78,7 @@ func New(
 	rmanager *rmanager.Service,
 	walletSDK *walletsdk.SDK,
 ) (IBaseServices, error) {
-	madmin, err := madmin.NewService(ctx, l, conf)
-	if err != nil {
-		return nil, err
-	}
-	clientsSvc := clients.New(st, systemSvc, madmin)
+	clientsSvc := clients.New(st)
 	walletsSvc := wallets.New(l, conf, st, publisher, walletSDK)
 	ownersSvc := owners.New(conf, st, walletsSvc)
 	processedblocksSvc := processedblocks.New(st)
@@ -107,7 +100,6 @@ func New(
 		eproxy:             explorerProxySvc,
 		transfers:          transfersSvc,
 		blockchains:        blockchains,
-		madmin:             madmin,
 		rmanager:           rmanager,
 		upd:                upd,
 	}, nil
@@ -129,7 +121,6 @@ func (s *service) BCH() *bch.BCH                                   { return s.bl
 func (s *service) Tron() *tron.Tron                                { return s.blockchains.Tron }
 func (s *service) ETH() *evm.EVM                                   { return s.blockchains.Ethereum }
 func (s *service) BinanceSmartChain() *evm.EVM                     { return s.blockchains.BinanceSmartChain }
-func (s *service) MAdmin() *madmin.Service                         { return s.madmin }
 func (s *service) RManager() *rmanager.Service                     { return s.rmanager }
 func (s *service) Updater() *updater.Service                       { return s.upd }
 func (s *service) Doge() *doge.Doge                                { return s.blockchains.Dogecoin }

@@ -10,15 +10,12 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/dv-net/dv-processing/internal/models"
-	"github.com/dv-net/dv-processing/internal/store/repos"
 	"github.com/dv-net/dv-processing/internal/store/storecmn"
 	"github.com/dv-net/dv-processing/pkg/utils"
 )
 
 // Create creates a new client.
 func (s *Service) Create(ctx context.Context, dto CreateClientDTO) (*CreateClientResult, error) {
-	client := &models.Client{}
-
 	secretKey, err := utils.SpecialKey(32)
 	if err != nil {
 		return nil, fmt.Errorf("key random generate: %w", err)
@@ -28,18 +25,11 @@ func (s *Service) Create(ctx context.Context, dto CreateClientDTO) (*CreateClien
 		return nil, fmt.Errorf("invalid callback url: %s", dto.CallbackURL)
 	}
 
-	err = pgx.BeginTxFunc(ctx, s.store.PSQLConn(), pgx.TxOptions{}, func(tx pgx.Tx) error {
-		client, err = s.store.Clients(repos.WithTx(tx)).Create(ctx, secretKey, dto.CallbackURL)
-		if err != nil {
-			if strings.Contains(err.Error(), "unique") {
-				return storecmn.ErrAlreadyExists
-			}
-			return err
-		}
-
-		return nil
-	})
+	client, err := s.store.Clients().Create(ctx, secretKey, dto.CallbackURL)
 	if err != nil {
+		if strings.Contains(err.Error(), "unique") {
+			return nil, storecmn.ErrAlreadyExists
+		}
 		return nil, err
 	}
 

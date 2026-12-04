@@ -13,7 +13,6 @@ type IService interface {
 	SystemVersion(_ context.Context) string
 	SystemCommit(_ context.Context) string
 	ProcessingID(context.Context) (string, error)
-	SetDvSecretKey(context.Context, string) error
 	GetLogs(_ context.Context) ([]logger.MemoryLog, error)
 }
 

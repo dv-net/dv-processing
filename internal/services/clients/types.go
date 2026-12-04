@@ -8,8 +8,5 @@ type CreateClientResult struct {
 }
 
 type CreateClientDTO struct {
-	CallbackURL    string
-	BackendVersion string
-	BackendAddress *string
-	BackendDomain  *string
+	CallbackURL string
 }

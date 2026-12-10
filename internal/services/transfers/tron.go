@@ -562,33 +562,39 @@ func (s *Service) processCloudDelegate(ctx context.Context, req *CreateTransferR
 	// Append activation order if needed
 	if res.NeedToActivate {
 		orders.Add(&orderv1.CreateOrderRequest{
-			OrderType: commonv1.OrderType_ORDER_TYPE_TRON_ADDRESS_ACTIVATION,
-			Address:   req.FromAddresses[0],
+			OrderType:   commonv1.OrderType_ORDER_TYPE_TRON_ADDRESS_ACTIVATION,
+			Address:     req.FromAddresses[0],
+			AccessToken: req.AccessToken,
 		})
 	}
 
 	// Append bandwidth delegation order if needed
 	if !res.NeedResourcesToTransfer.Bandwidth.IsZero() {
 		orders.Add(&orderv1.CreateOrderRequest{
-			OrderType: commonv1.OrderType_ORDER_TYPE_TRON_BANDWIDTH_DELEGATION,
-			Address:   req.FromAddresses[0],
-			Duration:  durationpb.New(s.config.ResourceManager.DelegationDuration),
-			Amount:    util.Pointer(res.NeedResourcesToTransfer.Bandwidth.IntPart()),
+			OrderType:   commonv1.OrderType_ORDER_TYPE_TRON_BANDWIDTH_DELEGATION,
+			Address:     req.FromAddresses[0],
+			Duration:    durationpb.New(s.config.ResourceManager.DelegationDuration),
+			Amount:      util.Pointer(res.NeedResourcesToTransfer.Bandwidth.IntPart()),
+			AccessToken: req.AccessToken,
 		})
 	}
 
 	// Append energy delegation order if needed
 	if !res.NeedResourcesToTransfer.Energy.IsZero() {
 		orders.Add(&orderv1.CreateOrderRequest{
-			OrderType: commonv1.OrderType_ORDER_TYPE_TRON_ENERGY_DELEGATION,
-			Address:   req.FromAddresses[0],
-			Duration:  durationpb.New(s.config.ResourceManager.DelegationDuration),
-			Amount:    util.Pointer(res.NeedResourcesToTransfer.Energy.IntPart()),
+			OrderType:   commonv1.OrderType_ORDER_TYPE_TRON_ENERGY_DELEGATION,
+			Address:     req.FromAddresses[0],
+			Duration:    durationpb.New(s.config.ResourceManager.DelegationDuration),
+			Amount:      util.Pointer(res.NeedResourcesToTransfer.Energy.IntPart()),
+			AccessToken: req.AccessToken,
 		})
 	}
 
 	// If there are no orders to create, return early
 	if len(orders.GetAll()) != 0 {
+		if req.AccessToken == "" {
+			return fmt.Errorf("cloud delegate access token is required")
+		}
 		// Submit batch of orders to resource manager
 		batchOrders, err := s.rmanager.OrdersClient().BatchCreateOrder(ctx, connect.NewRequest(&orderv1.BatchCreateOrderRequest{
 			Orders: orders.GetAll(),

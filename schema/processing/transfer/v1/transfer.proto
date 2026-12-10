@@ -158,6 +158,9 @@ message CreateRequest {
   // Owner's TOTP code. Required for withdrawals to external addresses and refunds
   // to addresses other than the deposit sender. For refunds to the sender it skips the cooldown
   optional string totp = 14;
+  // Cloud OAuth access token for resource-manager orders of a cloud delegate transfer.
+  // Carried only on this request and not stored on the transfer.
+  string access_token = 15;
 }
 
 message CreateResponse {Transfer item = 1;}

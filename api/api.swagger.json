@@ -1470,6 +1470,10 @@
         "totp": {
           "type": "string",
           "title": "Owner's TOTP code. Required for withdrawals to external addresses and refunds\nto addresses other than the deposit sender. For refunds to the sender it skips the cooldown"
+        },
+        "access_token": {
+          "type": "string",
+          "title": "Cloud OAuth access token for resource-manager orders of a cloud delegate transfer.\nCarried only on this request and not stored on the transfer."
         }
       }
     },

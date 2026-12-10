@@ -953,6 +953,7 @@ Service which provides system information
 | purpose | [TransferPurpose](#processing-transfer-v1-TransferPurpose) |  |  |
 | source_tx_hash | [string](#string) | optional | Required for refunds: hash of the incoming deposit to the from address. Amount must not exceed the deposited amount, one active refund per deposit |
 | totp | [string](#string) | optional | Owner&#39;s TOTP code. Required for withdrawals to external addresses and refunds to addresses other than the deposit sender. For refunds to the sender it skips the cooldown |
+| access_token | [string](#string) |  | Cloud OAuth access token for resource-manager orders of a cloud delegate transfer. Carried only on this request and not stored on the transfer. |
 
 
 

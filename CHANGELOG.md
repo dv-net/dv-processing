@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning]https://semver.org/spec/v2.0.0.
 ### Unreleased
 
 - feat: create transfer accepts a cloud OAuth access token and does not store it on the transfer
+- feat: cloud delegate orders send that access token to the resource manager and are not created when it is missing
 
 ### [0.9.18] - 2026-12-04
 - fix: creating a client no longer calls the old admin `/merchant/register` endpoint or stores the secret it used to return

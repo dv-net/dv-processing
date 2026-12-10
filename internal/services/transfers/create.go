@@ -35,6 +35,9 @@ type CreateTransferRequest struct {
 	Purpose      constants.TransferPurpose `json:"purpose"`
 	SourceTxHash *string                   `json:"source_tx_hash"`
 	TOTP         string                    `json:"-"`
+	// AccessToken is a cloud OAuth token for resource-manager orders of this transfer.
+	// It stays off JSON so request logs do not record it, and it is not written to transfer state.
+	AccessToken string `json:"-"`
 
 	// refundFeeBalance is the native coin balance of the hot wallet paying the token refund fee
 	refundFeeBalance *decimal.Decimal

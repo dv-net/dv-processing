@@ -120,6 +120,7 @@ func (s *transfersServer) Create(
 		Purpose:         purpose,
 		SourceTxHash:    req.Msg.SourceTxHash,
 		TOTP:            req.Msg.GetTotp(),
+		AccessToken:     req.Msg.GetAccessToken(),
 	}
 
 	newTransfer, err := s.bs.Transfers().Create(ctx, params)

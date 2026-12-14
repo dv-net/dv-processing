@@ -12,4 +12,9 @@ var (
 	ErrEmptyMnemonic        = errors.New("empty mnemonic")
 	ErrEmptyPassPhrase      = errors.New("empty pass phrase")
 	ErrTwoFactorDisabled    = errors.New("two factor authentication is disabled")
+	// ErrNoReservation: the owner id was not handed out to this client and external id by
+	// PrepareCreate, was taken or has expired.
+	ErrNoReservation = errors.New("no reservation for the owner id: call PrepareCreate again")
+	// ErrSealedMnemonic: neither a complete sealed mnemonic nor a mnemonic.
+	ErrSealedMnemonic = errors.New("the sealed mnemonic is missing or incomplete")
 )

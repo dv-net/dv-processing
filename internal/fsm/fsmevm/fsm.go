@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/dv-net/dv-processing/internal/signer"
+
 	"github.com/dv-net/dv-processing/internal/config"
 	"github.com/dv-net/dv-processing/internal/constants"
 	"github.com/dv-net/dv-processing/internal/store/repos"
@@ -80,6 +82,12 @@ func NewFSM(
 		}),
 	).SetOnFailureFn(func(ctx context.Context, w *workflow.Workflow, err error) error {
 		if err == nil {
+			return nil
+		}
+
+		// dv-signer is locked or unreachable: nothing was signed, the transfer stays in
+		// progress and the step runs again (the worker snoozes the job)
+		if errors.Is(err, signer.ErrUnavailable) {
 			return nil
 		}
 

@@ -6,14 +6,12 @@ import (
 	"fmt"
 
 	"github.com/dv-net/dv-processing/internal/config"
-	"github.com/dv-net/dv-processing/internal/constants"
 	"github.com/dv-net/dv-processing/internal/models"
 	"github.com/dv-net/dv-processing/internal/store"
 	"github.com/dv-net/dv-processing/internal/store/repos"
+	"github.com/dv-net/dv-processing/internal/store/repos/repo_wallets"
 	"github.com/dv-net/dv-processing/internal/store/repos/repo_wallets_processing"
 	"github.com/dv-net/dv-processing/internal/store/storecmn"
-	"github.com/dv-net/dv-processing/pkg/encryption"
-	"github.com/dv-net/dv-processing/pkg/walletsdk"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/wconstants"
 	"github.com/go-playground/validator/v10"
 	"github.com/google/uuid"
@@ -24,28 +22,32 @@ type ProcessingWallets struct {
 	config    *config.Config
 	store     store.IStore
 	validator *validator.Validate
-	sdk       *walletsdk.SDK
+	keys      *AccountKeys
 }
 
 func newProcessingWallets(
 	conf *config.Config,
 	store store.IStore,
 	validator *validator.Validate,
-	sdk *walletsdk.SDK,
+	keys *AccountKeys,
 ) *ProcessingWallets {
 	return &ProcessingWallets{
 		config:    conf,
 		store:     store,
 		validator: validator,
-		sdk:       sdk,
+		keys:      keys,
 	}
 }
 
 type CreateProcessingWalletParams struct {
 	OwnerID    uuid.UUID
 	Blockchain wconstants.BlockchainType
-	Mnemonic   string
-	Passphrase string
+	// BoundAtKeyCreation: the owner is created in this transaction and its dv-signer key
+	// was created with the processing wallets at sequence 0 (signer.Signer.CreateKey), so
+	// the wallet is not registered again (the link of the key is not committed yet). Any
+	// other sequence is an error. EVM networks not enabled at creation are bound at the
+	// next start (SyncProcessingWallets).
+	BoundAtKeyCreation bool
 }
 
 // Validate validates the CreateProcessingWalletParams fields.
@@ -58,18 +60,14 @@ func (p CreateProcessingWalletParams) Validate() error {
 		return fmt.Errorf("invalid blockchain: %s", p.Blockchain.String())
 	}
 
-	if p.Mnemonic == "" {
-		return fmt.Errorf("mnemonic is empty")
-	}
-
-	// if p.Passphrase == "" {
-	// 	return fmt.Errorf("passphrase is empty")
-	// }
-
 	return nil
 }
 
-// Create creates a processing wallet
+// Create creates a processing wallet.
+//
+// The sequence is allocated from owner_sequences in the same transaction as the insert
+// (see HotWallets.Create). If the wallet of this owner and blockchain already exists
+// (a concurrent backfill), it is returned as is.
 func (s *ProcessingWallets) Create(ctx context.Context, params CreateProcessingWalletParams, opts ...repos.Option) (*models.ProcessingWallet, error) {
 	if err := params.Validate(); err != nil {
 		return nil, fmt.Errorf("validation error: %w", err)
@@ -80,61 +78,115 @@ func (s *ProcessingWallets) Create(ctx context.Context, params CreateProcessingW
 		return nil, fmt.Errorf("get address type: %w", err)
 	}
 
-	// get the max sequence of the processing wallets
-	sequence, err := s.store.Wallets().Common().MaxSequence(ctx, params.Blockchain, params.OwnerID)
-	if err != nil {
-		return nil, fmt.Errorf("get sequence of %s: %w", params.Blockchain.String(), err)
+	var (
+		newItem *models.ProcessingWallet
+		created bool
+	)
+	create := func(tx pgx.Tx) error {
+		var err error
+		newItem, created, err = s.create(ctx, tx, params, addressType)
+		return err
 	}
 
-	nextSequence := sequence + 1
-
-	mnemonic := params.Mnemonic
-	if s.config.IsEnabledSeedEncryption() {
-		// decompress mnemonic
-		mnemonic, err = encryption.Decrypt(mnemonic, params.OwnerID.String())
-		if err != nil {
-			return nil, fmt.Errorf("decrypt mnemonic: %w", err)
-		}
+	if tx := repos.TxFrom(opts...); tx != nil {
+		err = create(tx)
+	} else {
+		err = pgx.BeginTxFunc(ctx, s.store.PSQLConn(), pgx.TxOptions{}, create)
+	}
+	if err != nil {
+		return nil, err
 	}
 
-	// generate wallet address
-	address, err := s.sdk.AddressWallet(params.Blockchain, addressType, mnemonic, params.Passphrase, uint32(nextSequence)) //nolint:gosec
+	if created {
+		s.store.Cache().ProcessingWallets().Store(cacherKey(params.Blockchain, newItem.Address), newItem)
+	}
+
+	return newItem, nil
+}
+
+func (s *ProcessingWallets) create(
+	ctx context.Context,
+	tx pgx.Tx,
+	params CreateProcessingWalletParams,
+	addressType string,
+) (*models.ProcessingWallet, bool, error) {
+	txOpt := repos.WithTx(tx)
+
+	// the account key is fetched before the counter lock: it may ask the signer
+	accountKey, err := s.keys.Key(ctx, tx, params.OwnerID, params.Blockchain, addressType)
 	if err != nil {
-		return nil, fmt.Errorf("generate adresses: %w", err)
+		return nil, false, fmt.Errorf("get account key: %w", err)
+	}
+
+	// allocate the sequence; the counter row stays locked until the transaction ends
+	sequence, err := s.store.Wallets().Common(txOpt).NextSequence(ctx, params.OwnerID, params.Blockchain)
+	if err != nil {
+		return nil, false, fmt.Errorf("get sequence of %s: %w", params.Blockchain.String(), err)
+	}
+
+	// under the lock: one processing wallet per owner and blockchain
+	exists, err := s.store.Wallets().Processing(txOpt).GetByBlockchain(ctx, params.OwnerID, params.Blockchain)
+	if err == nil {
+		return exists, false, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return nil, false, fmt.Errorf("get processing wallet: %w", err)
+	}
+
+	// derive the address from the owner's account key: no seed in processing
+	address, err := s.keys.sdk.AddressFromAccount(params.Blockchain, accountKey, uint32(sequence)) //nolint:gosec
+	if err != nil {
+		return nil, false, fmt.Errorf("generate adresses: %w", err)
 	}
 
 	createParams := repo_wallets_processing.CreateParams{
 		Blockchain: params.Blockchain,
 		Address:    address,
 		OwnerID:    params.OwnerID,
-		Sequence:   nextSequence,
+		Sequence:   sequence,
 		IsActive:   true,
 	}
 
 	// check if address is already taken by another owner
-	isTaken, err := s.store.Wallets().Processing().IsTakenByAnotherOwner(ctx, params.OwnerID, address)
+	isTaken, err := s.store.Wallets().Processing(txOpt).IsTakenByAnotherOwner(ctx, params.OwnerID, address)
 	if err != nil {
-		return nil, fmt.Errorf("check if exists: %w", err)
+		return nil, false, fmt.Errorf("check if exists: %w", err)
 	}
 
 	// there is a very huge kostyl' here, I resisted but the forces from outside turned out to be stronger
 	if isTaken {
-		return nil, fmt.Errorf("internal error, try again later")
+		return nil, false, fmt.Errorf("internal error, try again later")
 	}
 
 	// validate create params
 	if err := s.validator.Struct(createParams); err != nil {
-		return nil, fmt.Errorf("validation error: %w", err)
+		return nil, false, fmt.Errorf("validation error: %w", err)
 	}
 
-	newItem, err := s.store.Wallets().Processing(opts...).Create(ctx, createParams)
+	if err := s.store.Wallets().Common(txOpt).RegisterSequence(ctx, repo_wallets.RegisterSequenceParams{
+		OwnerID:    params.OwnerID,
+		Blockchain: params.Blockchain,
+		Sequence:   sequence,
+	}); err != nil {
+		return nil, false, fmt.Errorf("register sequence %d of %s: %w", sequence, params.Blockchain.String(), err)
+	}
+
+	newItem, err := s.store.Wallets().Processing(txOpt).Create(ctx, createParams)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
-	s.store.Cache().ProcessingWallets().Store(cacherKey(params.Blockchain, address), newItem)
+	// dv-signer allows payouts only from the registered processing wallet; in the same
+	// transaction, so a wallet the signer does not know is not created
+	if params.BoundAtKeyCreation {
+		if sequence != 0 {
+			return nil, false, fmt.Errorf("processing wallet of %s of a new owner has sequence %d, the key was bound at 0", params.Blockchain, sequence)
+		}
+	} else if err := s.keys.signer.RegisterProcessingWallet(ctx, params.OwnerID, params.Blockchain, uint32(sequence)); err != nil { //nolint:gosec
+		return nil, false, fmt.Errorf("register processing wallet in the signer: %w", err)
+	}
 
-	return newItem, nil
+	return newItem, true, nil
 }
 
 type FindProcessingWalletsParams = repo_wallets_processing.FindParams
@@ -203,40 +255,6 @@ func (s *ProcessingWallets) GetByBlockchain(ctx context.Context, ownerID uuid.UU
 	return data, nil
 }
 
-// GetAllPrivateKeys returns all private keys for the owner.
-func (s *ProcessingWallets) GetAllPrivateKeys(ctx context.Context, ownerID uuid.UUID, mnemonic, passPhrase string) (*GetAllPrivateKeysResponse, error) {
-	wallets, err := s.store.Wallets().Processing().GetAllByOwnerID(ctx, ownerID)
-	if err != nil {
-		return nil, fmt.Errorf("get wallets: %w", err)
-	}
-
-	response := make(GetAllPrivateKeysResponse)
-	for _, wallet := range wallets {
-		if response[wallet.Blockchain] == nil {
-			response[wallet.Blockchain] = make([]PrivateKeysItem, 0)
-		}
-
-		public, err := s.sdk.AddressPublic(wallet.Blockchain, wallet.Address, mnemonic, passPhrase, uint32(wallet.Sequence)) //nolint:gosec
-		if err != nil {
-			return nil, fmt.Errorf("get public: %w", err)
-		}
-
-		secret, err := s.sdk.AddressSecret(wallet.Blockchain, wallet.Address, mnemonic, passPhrase, uint32(wallet.Sequence)) //nolint:gosec
-		if err != nil {
-			return nil, fmt.Errorf("secret generate: %w", err)
-		}
-
-		response[wallet.Blockchain] = append(response[wallet.Blockchain], PrivateKeysItem{
-			PublicKey:  public,
-			PrivateKey: secret,
-			Address:    wallet.Address,
-			Kind:       constants.WalletTypeProcessing,
-		})
-	}
-
-	return &response, nil
-}
-
 // GetByBlockchainAndAddress returns a processing wallet by blockchain and address.
 func (s *ProcessingWallets) GetByBlockchainAndAddress(ctx context.Context, blockchain wconstants.BlockchainType, address string) (*models.ProcessingWallet, error) {
 	if !blockchain.Valid() {
@@ -275,16 +293,9 @@ func (s *ProcessingWallets) checkNotCreatedWallets(ctx context.Context) (int, er
 			return 0, fmt.Errorf("invalid blockchain: %s", wallet.Blockchain)
 		}
 
-		owner, err := s.store.Owners().GetByID(ctx, wallet.OwnerID)
-		if err != nil {
-			return 0, fmt.Errorf("get owner: %w", err)
-		}
-
 		if _, err := s.Create(ctx, CreateProcessingWalletParams{
 			OwnerID:    wallet.OwnerID,
 			Blockchain: blockchain,
-			Mnemonic:   owner.Mnemonic,
-			Passphrase: owner.PassPhrase.String,
 		}); err != nil {
 			return 0, fmt.Errorf("create wallet for owner %s and blockchain %s: %w", wallet.OwnerID, wallet.Blockchain, err)
 		}

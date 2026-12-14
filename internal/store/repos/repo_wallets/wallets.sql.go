@@ -8,29 +8,361 @@ package repo_wallets
 import (
 	"context"
 
+	"github.com/dv-net/dv-processing/internal/models"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/wconstants"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgtype"
 )
 
-const maxSequence = `-- name: MaxSequence :one
-with maxProcessing as (
-	select coalesce(max(sequence),-1)::int as sequence from processing_wallets pw where pw.blockchain = $1 and pw.owner_id = $2
-),
-maxHot as (
-	select coalesce(max(sequence),-1)::int as sequence from hot_wallets hw where hw.blockchain = $1 and hw.owner_id = $2
-)
-select
-  coalesce(
-	case
-		when mp.sequence > mh.sequence then mp.sequence else mh.sequence
-	end, 0
-  )::int
-from maxProcessing mp, maxHot mh
+const nextSequence = `-- name: NextSequence :one
+insert into owner_sequences (owner_id, blockchain, next_sequence)
+values ($1, $2, 1)
+on conflict (owner_id, blockchain) do update
+  set next_sequence = owner_sequences.next_sequence + 1
+returning (next_sequence - 1)::int
 `
 
-func (q *Queries) MaxSequence(ctx context.Context, blockchain wconstants.BlockchainType, ownerID uuid.UUID) (int32, error) {
-	row := q.db.QueryRow(ctx, maxSequence, blockchain, ownerID)
+// Allocates the next free sequence of (owner, blockchain). The counter row stays locked
+// until the transaction ends, so creations for the same owner and blockchain are serialized.
+func (q *Queries) NextSequence(ctx context.Context, ownerID uuid.UUID, blockchain wconstants.BlockchainType) (int32, error) {
+	row := q.db.QueryRow(ctx, nextSequence, ownerID, blockchain)
 	var column_1 int32
 	err := row.Scan(&column_1)
 	return column_1, err
+}
+
+const reserveSequence = `-- name: ReserveSequence :exec
+insert into owner_sequences (owner_id, blockchain, next_sequence)
+values ($1, $2, $3::int + 1)
+on conflict (owner_id, blockchain) do update
+  set next_sequence = greatest(owner_sequences.next_sequence, excluded.next_sequence)
+`
+
+type ReserveSequenceParams struct {
+	OwnerID    uuid.UUID                 `db:"owner_id" json:"owner_id"`
+	Blockchain wconstants.BlockchainType `db:"blockchain" json:"blockchain"`
+	Sequence   int32                     `db:"sequence" json:"sequence"`
+}
+
+// Moves the counter past a sequence taken without NextSequence (EVM hot wallets reuse
+// the sequence of the same external wallet in another EVM blockchain).
+func (q *Queries) ReserveSequence(ctx context.Context, arg ReserveSequenceParams) error {
+	_, err := q.db.Exec(ctx, reserveSequence, arg.OwnerID, arg.Blockchain, arg.Sequence)
+	return err
+}
+
+const registerSequence = `-- name: RegisterSequence :exec
+insert into wallet_sequences (owner_id, blockchain, sequence)
+values ($1, $2, $3)
+`
+
+type RegisterSequenceParams struct {
+	OwnerID    uuid.UUID                 `db:"owner_id" json:"owner_id"`
+	Blockchain wconstants.BlockchainType `db:"blockchain" json:"blockchain"`
+	Sequence   int32                     `db:"sequence" json:"sequence"`
+}
+
+// Records a sequence as used, in the same transaction as the wallet insert. A second wallet
+// with the same (owner, blockchain, sequence), hot or processing, fails on the primary key.
+func (q *Queries) RegisterSequence(ctx context.Context, arg RegisterSequenceParams) error {
+	_, err := q.db.Exec(ctx, registerSequence, arg.OwnerID, arg.Blockchain, arg.Sequence)
+	return err
+}
+
+const getAccountKey = `-- name: GetAccountKey :one
+select owner_id, chain, address_type, path, public_key, chain_code, key_id, signature, created_at from owner_account_keys
+where owner_id = $1 and chain = $2 and address_type = $3
+`
+
+type GetAccountKeyParams struct {
+	OwnerID     uuid.UUID `db:"owner_id" json:"owner_id"`
+	Chain       string    `db:"chain" json:"chain"`
+	AddressType string    `db:"address_type" json:"address_type"`
+}
+
+// Returns the account key of (owner, chain, address type).
+func (q *Queries) GetAccountKey(ctx context.Context, arg GetAccountKeyParams) (*models.OwnerAccountKey, error) {
+	row := q.db.QueryRow(ctx, getAccountKey, arg.OwnerID, arg.Chain, arg.AddressType)
+	var i models.OwnerAccountKey
+	err := row.Scan(
+		&i.OwnerID,
+		&i.Chain,
+		&i.AddressType,
+		&i.Path,
+		&i.PublicKey,
+		&i.ChainCode,
+		&i.KeyID,
+		&i.Signature,
+		&i.CreatedAt,
+	)
+	return &i, err
+}
+
+const createAccountKey = `-- name: CreateAccountKey :exec
+insert into owner_account_keys (owner_id, chain, address_type, path, public_key, chain_code, key_id, signature)
+values ($1, $2, $3, $4, $5, $6, $7, $8)
+on conflict (owner_id, chain, address_type) do nothing
+`
+
+type CreateAccountKeyParams struct {
+	OwnerID     uuid.UUID   `db:"owner_id" json:"owner_id"`
+	Chain       string      `db:"chain" json:"chain"`
+	AddressType string      `db:"address_type" json:"address_type"`
+	Path        string      `db:"path" json:"path"`
+	PublicKey   []byte      `db:"public_key" json:"public_key"`
+	ChainCode   []byte      `db:"chain_code" json:"chain_code"`
+	KeyID       pgtype.Text `db:"key_id" json:"key_id"`
+	Signature   []byte      `db:"signature" json:"signature"`
+}
+
+// Stores an account key. An existing key is kept: it is never replaced, because addresses
+// already issued are derived from it.
+func (q *Queries) CreateAccountKey(ctx context.Context, arg CreateAccountKeyParams) error {
+	_, err := q.db.Exec(ctx, createAccountKey,
+		arg.OwnerID,
+		arg.Chain,
+		arg.AddressType,
+		arg.Path,
+		arg.PublicKey,
+		arg.ChainCode,
+		arg.KeyID,
+		arg.Signature,
+	)
+	return err
+}
+
+const getSignerKeyID = `-- name: GetSignerKeyID :one
+select key_id from owner_signer_keys where owner_id = $1
+`
+
+// Returns the dv-signer key of the owner.
+func (q *Queries) GetSignerKeyID(ctx context.Context, ownerID uuid.UUID) (string, error) {
+	row := q.db.QueryRow(ctx, getSignerKeyID, ownerID)
+	var key_id string
+	err := row.Scan(&key_id)
+	return key_id, err
+}
+
+const createSignerKey = `-- name: CreateSignerKey :exec
+insert into owner_signer_keys (owner_id, key_id) values ($1, $2)
+on conflict (owner_id) do nothing
+`
+
+type CreateSignerKeyParams struct {
+	OwnerID uuid.UUID `db:"owner_id" json:"owner_id"`
+	KeyID   string    `db:"key_id" json:"key_id"`
+}
+
+// Links the owner to a dv-signer key. An existing link is kept: the caller reads it back
+// and refuses a link to another key.
+func (q *Queries) CreateSignerKey(ctx context.Context, arg CreateSignerKeyParams) error {
+	_, err := q.db.Exec(ctx, createSignerKey, arg.OwnerID, arg.KeyID)
+	return err
+}
+
+const getColdList = `-- name: GetColdList :one
+select owner_id, chain, version, active_from, addresses, list, updated_at from owner_cold_lists where owner_id = $1 and chain = $2
+`
+
+type GetColdListParams struct {
+	OwnerID uuid.UUID `db:"owner_id" json:"owner_id"`
+	Chain   string    `db:"chain" json:"chain"`
+}
+
+// Returns the dv-signer cold wallet list of the owner in a dv-signer chain.
+func (q *Queries) GetColdList(ctx context.Context, arg GetColdListParams) (*models.OwnerColdList, error) {
+	row := q.db.QueryRow(ctx, getColdList, arg.OwnerID, arg.Chain)
+	var i models.OwnerColdList
+	err := row.Scan(
+		&i.OwnerID,
+		&i.Chain,
+		&i.Version,
+		&i.ActiveFrom,
+		&i.Addresses,
+		&i.List,
+		&i.UpdatedAt,
+	)
+	return &i, err
+}
+
+const saveColdList = `-- name: SaveColdList :exec
+insert into owner_cold_lists (owner_id, chain, version, active_from, addresses, list)
+values ($1, $2, $3, $4, $5, $6)
+on conflict (owner_id, chain) do update
+set version = excluded.version, active_from = excluded.active_from, addresses = excluded.addresses,
+    list = excluded.list, updated_at = now()
+where owner_cold_lists.version < excluded.version
+`
+
+type SaveColdListParams struct {
+	OwnerID    uuid.UUID          `db:"owner_id" json:"owner_id"`
+	Chain      string             `db:"chain" json:"chain"`
+	Version    int64              `db:"version" json:"version"`
+	ActiveFrom pgtype.Timestamptz `db:"active_from" json:"active_from"`
+	Addresses  []string           `db:"addresses" json:"addresses"`
+	List       []byte             `db:"list" json:"list"`
+}
+
+// Stores a newly attested list; an older version never replaces a newer one.
+func (q *Queries) SaveColdList(ctx context.Context, arg SaveColdListParams) error {
+	_, err := q.db.Exec(ctx, saveColdList,
+		arg.OwnerID,
+		arg.Chain,
+		arg.Version,
+		arg.ActiveFrom,
+		arg.Addresses,
+		arg.List,
+	)
+	return err
+}
+
+const listSignerKeyOwners = `-- name: ListSignerKeyOwners :many
+select owner_id from owner_signer_keys order by owner_id
+`
+
+// Returns the owners linked to dv-signer keys.
+func (q *Queries) ListSignerKeyOwners(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listSignerKeyOwners)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var owner_id uuid.UUID
+		if err := rows.Scan(&owner_id); err != nil {
+			return nil, err
+		}
+		items = append(items, owner_id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const signAccountKey = `-- name: SignAccountKey :execrows
+update owner_account_keys set key_id = $6, signature = $7
+where owner_id = $1 and chain = $2 and address_type = $3
+  and public_key = $4 and chain_code = $5 and key_id is null
+`
+
+type SignAccountKeyParams struct {
+	OwnerID     uuid.UUID   `db:"owner_id" json:"owner_id"`
+	Chain       string      `db:"chain" json:"chain"`
+	AddressType string      `db:"address_type" json:"address_type"`
+	PublicKey   []byte      `db:"public_key" json:"public_key"`
+	ChainCode   []byte      `db:"chain_code" json:"chain_code"`
+	KeyID       pgtype.Text `db:"key_id" json:"key_id"`
+	Signature   []byte      `db:"signature" json:"signature"`
+}
+
+// Attaches the dv-signer key id and signature to an account key stored by the local
+// signer (migration). The key itself is never changed.
+func (q *Queries) SignAccountKey(ctx context.Context, arg SignAccountKeyParams) (int64, error) {
+	result, err := q.db.Exec(ctx, signAccountKey,
+		arg.OwnerID,
+		arg.Chain,
+		arg.AddressType,
+		arg.PublicKey,
+		arg.ChainCode,
+		arg.KeyID,
+		arg.Signature,
+	)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
+}
+
+const countOwnersWithoutSignerKey = `-- name: CountOwnersWithoutSignerKey :one
+select count(*) from owners o where not exists (select 1 from owner_signer_keys k where k.owner_id = o.id)
+`
+
+// Owners that are not linked to a dv-signer key: they can not be signed for.
+func (q *Queries) CountOwnersWithoutSignerKey(ctx context.Context) (int64, error) {
+	row := q.db.QueryRow(ctx, countOwnersWithoutSignerKey)
+	var count int64
+	err := row.Scan(&count)
+	return count, err
+}
+
+const listOwnersWithoutSignerKey = `-- name: ListOwnersWithoutSignerKey :many
+select o.id from owners o where not exists (select 1 from owner_signer_keys k where k.owner_id = o.id) order by o.created_at, o.id
+`
+
+// Owners that are not linked to a dv-signer key, oldest first: the automatic migration.
+func (q *Queries) ListOwnersWithoutSignerKey(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listOwnersWithoutSignerKey)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const tryLockOwnerMigration = `-- name: TryLockOwnerMigration :one
+select pg_try_advisory_xact_lock(hashtextextended('dv-processing/migrate-owner/' || $1::uuid::text, 0))
+`
+
+// Transaction level lock of the automatic migration of one owner: several processing
+// instances do not migrate the same owner at once.
+func (q *Queries) TryLockOwnerMigration(ctx context.Context, ownerID uuid.UUID) (bool, error) {
+	row := q.db.QueryRow(ctx, tryLockOwnerMigration, ownerID)
+	var pg_try_advisory_xact_lock bool
+	err := row.Scan(&pg_try_advisory_xact_lock)
+	return pg_try_advisory_xact_lock, err
+}
+
+const listLinkedOwnersWithSecrets = `-- name: ListLinkedOwnersWithSecrets :many
+select o.id from owners o
+where exists (select 1 from owner_signer_keys k where k.owner_id = o.id)
+  and (o.mnemonic <> '' or o.pass_phrase is not null or o.otp_secret is not null or o.otp_data is not null)
+order by o.created_at, o.id
+`
+
+// Owners linked to a dv-signer key that still keep a secret in processing, oldest first.
+func (q *Queries) ListLinkedOwnersWithSecrets(ctx context.Context) ([]uuid.UUID, error) {
+	rows, err := q.db.Query(ctx, listLinkedOwnersWithSecrets)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []uuid.UUID{}
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		items = append(items, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const wipeOwnerSecrets = `-- name: WipeOwnerSecrets :execrows
+update owners set mnemonic = '', pass_phrase = null, otp_secret = null, otp_data = null, updated_at = now()
+where id = $1::uuid and exists (select 1 from owner_signer_keys k where k.owner_id = owners.id)
+`
+
+// Wipes the mnemonic, passphrase and TOTP secret of an owner linked to a dv-signer key.
+func (q *Queries) WipeOwnerSecrets(ctx context.Context, ownerID uuid.UUID) (int64, error) {
+	result, err := q.db.Exec(ctx, wipeOwnerSecrets, ownerID)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected(), nil
 }

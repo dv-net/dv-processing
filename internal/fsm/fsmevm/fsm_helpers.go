@@ -2,10 +2,9 @@ package fsmevm
 
 import (
 	"context"
-	"crypto/ecdsa"
 	"errors"
 	"fmt"
-	"math/big"
+	"strconv"
 	"strings"
 	"time"
 
@@ -15,17 +14,15 @@ import (
 
 	"github.com/dv-net/dv-processing/internal/constants"
 	"github.com/dv-net/dv-processing/internal/services/webhooks"
+	"github.com/dv-net/dv-processing/internal/signer"
 	"github.com/dv-net/dv-processing/internal/store/repos"
 	"github.com/dv-net/dv-processing/internal/workflow"
-	"github.com/dv-net/dv-processing/pkg/encryption"
 	"github.com/dv-net/dv-processing/pkg/utils"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/evm"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/evm/erc20"
-	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 	"github.com/ethereum/go-ethereum/rpc"
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 	"github.com/shopspring/decimal"
@@ -269,44 +266,53 @@ func (s *FSM) getAssetDecimals(ctx context.Context, assetIdentifier string) (int
 	return s.bs.EProxy().AssetDecimals(ctx, s.evm.Blockchain(), assetIdentifier)
 }
 
-type walletCreds struct {
-	Address    string
-	PrivateKey *ecdsa.PrivateKey
-	PublicKey  *ecdsa.PublicKey
+// sender is the wallet a transaction is sent from.
+type sender struct {
+	address  string
+	sequence uint32
 }
 
-// getWalletCreds
-func (s *FSM) getWalletCreds(ctx context.Context, ownerID uuid.UUID, sequence uint32) (*walletCreds, error) {
-	// get owner
-	owner, err := s.bs.Owners().GetByID(ctx, ownerID)
+// newSender returns the sender of the wallet with the given address and sequence.
+func newSender(address string, sequence int32) sender {
+	return sender{address: address, sequence: uint32(sequence)} //nolint:gosec
+}
+
+// signTx signs tx through the signer. The result is checked to be the same transaction
+// signed by the sender: the signer must not change what processing built.
+func (s *FSM) signTx(ctx context.Context, sctx signer.Context, from sender, tx *types.Transaction) (*types.Transaction, error) {
+	fromAddress := common.HexToAddress(from.address)
+
+	signedTx, err := s.bs.Signer().SignEVM(ctx, signer.EVMRequest{
+		Context:  sctx,
+		From:     fromAddress,
+		Sequence: from.sequence,
+		Tx:       tx,
+	})
 	if err != nil {
-		return nil, fmt.Errorf("get owner: %w", err)
+		return nil, fmt.Errorf("sign transaction: %w", err)
 	}
 
-	mnemonic := owner.Mnemonic
-	if s.enabledSeedEncryption {
-		mnemonic, err = encryption.Decrypt(mnemonic, owner.ID.String())
-		if err != nil {
-			return nil, fmt.Errorf("decrypt mnemonic: %w", err)
-		}
+	txSigner := types.LatestSignerForChainID(tx.ChainId())
+	if txSigner.Hash(signedTx) != txSigner.Hash(tx) {
+		return nil, fmt.Errorf("sign transaction: signed transaction differs from the built one")
 	}
 
-	address, priv, public, err := evm.WalletPubKeyHash(mnemonic, owner.PassPhrase.String, sequence)
+	signedBy, err := types.Sender(txSigner, signedTx)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("sign transaction: recover sender: %w", err)
 	}
 
-	return &walletCreds{
-		Address:    address,
-		PrivateKey: priv,
-		PublicKey:  public,
-	}, nil
+	if signedBy != fromAddress {
+		return nil, fmt.Errorf("sign transaction: signed by %s, expected %s", signedBy.Hex(), fromAddress.Hex())
+	}
+
+	return signedTx, nil
 }
 
 // sendBaseAsset allows to send base asset berween wallets.
 //
 // Important: Amount in evm. You can use non-integer values, for example, 0.0001 evm. Amount will be converted to WEI automatically.
-func (s *FSM) sendBaseAsset(ctx context.Context, wCreds *walletCreds, toAddress string, amount decimal.Decimal, estimateResult *evm.EstimateTransferResult) (*types.Transaction, map[string]any, error) {
+func (s *FSM) sendBaseAsset(ctx context.Context, sctx signer.Context, from sender, toAddress string, amount decimal.Decimal, estimateResult *evm.EstimateTransferResult) (*types.Transaction, map[string]any, error) {
 	if toAddress == "" {
 		return nil, nil, fmt.Errorf("to address is not valid")
 	}
@@ -324,7 +330,7 @@ func (s *FSM) sendBaseAsset(ctx context.Context, wCreds *walletCreds, toAddress 
 	}
 
 	// get nonce
-	nonce, err := s.evm.Node().PendingNonceAt(ctx, common.HexToAddress(wCreds.Address))
+	nonce, err := s.evm.Node().PendingNonceAt(ctx, common.HexToAddress(from.address))
 	if err != nil {
 		return nil, nil, err
 	}
@@ -348,7 +354,7 @@ func (s *FSM) sendBaseAsset(ctx context.Context, wCreds *walletCreds, toAddress 
 
 	s.logger.Infow(
 		s.stringForBaseAsset("sending %s"),
-		"from", wCreds.Address,
+		"from", from.address,
 		"to", toAddress,
 		s.stringForBaseAsset("amount_%s"), amount.String(),
 		"amount_wei", amountWei.String(),
@@ -359,22 +365,14 @@ func (s *FSM) sendBaseAsset(ctx context.Context, wCreds *walletCreds, toAddress 
 		"gas_tip_cap", estimateResult.GasTipCap.String(),
 		"total_fee", estimateResult.TotalFeeAmount,
 		s.stringForBaseAsset("total_fee_%s"), evm.NewUnit(estimateResult.TotalFeeAmount, evm.EtherUnitWei).Value(evm.EtherUnitEther).String(),
+		"purpose", sctx.Purpose.String(),
 	)
 
-	tx := types.NewTx(&types.DynamicFeeTx{
-		ChainID:   chainID,
-		Nonce:     nonce,
-		GasFeeCap: estimateResult.Estimate.MaxFeePerGas.BigInt(),
-		GasTipCap: estimateResult.GasTipCap.BigInt(),
-		Gas:       gasLimit,
-		To:        utils.Pointer(common.HexToAddress(toAddress)),
-		Value:     amountWei.BigInt(),
-		Data:      nil,
-	})
+	tx := newNativeTransferTx(chainID, nonce, gasLimit, estimateResult, common.HexToAddress(toAddress), amountWei.BigInt())
 
-	signedTx, err := types.SignTx(tx, types.LatestSignerForChainID(chainID), wCreds.PrivateKey)
+	signedTx, err := s.signTx(ctx, sctx, from, tx)
 	if err != nil {
-		return nil, nil, fmt.Errorf("sign transaction: %w", err)
+		return nil, nil, err
 	}
 
 	stateData := map[string]any{
@@ -392,7 +390,7 @@ func (s *FSM) sendBaseAsset(ctx context.Context, wCreds *walletCreds, toAddress 
 	return signedTx, stateData, nil
 }
 
-func (s *FSM) sendERC20(ctx context.Context, wCreds *walletCreds, contractAddress string, toAddress string, amount decimal.Decimal, decimals int64, estimateResult *evm.EstimateTransferResult) (*types.Transaction, map[string]any, error) {
+func (s *FSM) sendERC20(ctx context.Context, sctx signer.Context, from sender, contractAddress string, toAddress string, amount decimal.Decimal, decimals int64, estimateResult *evm.EstimateTransferResult) (*types.Transaction, map[string]any, error) {
 	if contractAddress == s.evm.Blockchain().GetAssetIdentifier() || contractAddress == "" {
 		return nil, nil, fmt.Errorf("contract address is not valid")
 	}
@@ -414,67 +412,54 @@ func (s *FSM) sendERC20(ctx context.Context, wCreds *walletCreds, contractAddres
 	}
 
 	// get nonce
-	nonce, err := s.evm.Node().PendingNonceAt(ctx, common.HexToAddress(wCreds.Address))
+	nonce, err := s.evm.Node().PendingNonceAt(ctx, common.HexToAddress(from.address))
 	if err != nil {
 		return nil, nil, err
 	}
 
-	// create auth
-	auth, err := bind.NewKeyedTransactorWithChainID(wCreds.PrivateKey, chainID)
-	if err != nil {
-		return nil, nil, err
-	}
-
-	auth.From = common.HexToAddress(wCreds.Address)
-	auth.Context = ctx
-	auth.Value = big.NewInt(0)
-	auth.Nonce = big.NewInt(int64(nonce)) //nolint:gosec
-	auth.GasLimit = estimateResult.EstimateGasAmount.BigInt().Uint64()
-	auth.GasFeeCap = estimateResult.Estimate.MaxFeePerGas.BigInt()
-	auth.GasTipCap = estimateResult.GasTipCap.BigInt()
+	gasLimit := estimateResult.EstimateGasAmount.BigInt().Uint64()
 
 	s.logger.Infow(
 		"sending erc20",
-		"from", wCreds.Address,
+		"from", from.address,
 		"to", toAddress,
 		"contract", contractAddress,
 		"amount", amount.String(),
 		"decimals", decimals,
-		"nonce", auth.Nonce.String(),
+		"nonce", nonce,
 		"max_fee_per_gas", estimateResult.Estimate.MaxFeePerGas.String(),
-		"gas_limit", auth.GasLimit,
-		"gas_tip_cap", auth.GasTipCap.String(),
+		"gas_limit", gasLimit,
+		"gas_tip_cap", estimateResult.GasTipCap.String(),
+		"purpose", sctx.Purpose.String(),
 	)
 
 	stateData := map[string]any{
 		"contract_address": contractAddress,
 		"amount":           amount,
 		"decimals":         decimals,
-		"nonce":            auth.Nonce.String(),
+		"nonce":            strconv.FormatUint(nonce, 10),
 		"max_fee_per_gas":  estimateResult.Estimate.MaxFeePerGas.String(),
-		"gas_limit":        auth.GasLimit,
-		"gas_tip_cap":      auth.GasTipCap.String(),
+		"gas_limit":        gasLimit,
+		"gas_tip_cap":      estimateResult.GasTipCap.String(),
 		"estimated_data":   estimateResult,
 	}
 
-	transactor, err := erc20.NewERC20Transactor(common.HexToAddress(contractAddress), s.evm.Node())
-	if err != nil {
-		return nil, nil, fmt.Errorf("create erc20 transactor: %w", err)
-	}
-
-	// sign only, the transaction is broadcast after its system transaction is saved
-	auth.NoSend = true
-
-	tx, err := transactor.Transfer(auth, common.HexToAddress(toAddress), amount.BigInt())
+	tx, err := newERC20TransferTx(chainID, nonce, gasLimit, estimateResult, common.HexToAddress(contractAddress), common.HexToAddress(toAddress), amount.BigInt())
 	if err != nil {
 		return nil, nil, fmt.Errorf("create transfer tx: %w", err)
 	}
 
-	if err = s.broadcast(ctx, tx); err != nil {
+	// the transaction is broadcast after its system transaction is saved
+	signedTx, err := s.signTx(ctx, sctx, from, tx)
+	if err != nil {
 		return nil, nil, err
 	}
 
-	return tx, stateData, nil
+	if err = s.broadcast(ctx, signedTx); err != nil {
+		return nil, nil, err
+	}
+
+	return signedTx, stateData, nil
 }
 
 func (s *FSM) stringForBaseAsset(template string) string {

@@ -2,8 +2,11 @@ package taskmanager
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
+
+	"github.com/dv-net/dv-processing/internal/signer"
 
 	"github.com/dv-net/dv-processing/internal/config"
 	"github.com/dv-net/dv-processing/internal/constants"
@@ -74,7 +77,30 @@ func (s *TransferWorkflowWorker) Work(ctx context.Context, job *river.Job[Transf
 		return fmt.Errorf("unsupported blockchain type: %s", transfer.Blockchain)
 	}
 
-	return handler(ctx, transfer)
+	err = handler(ctx, transfer)
+	if errors.Is(err, signer.ErrUnavailable) {
+		// dv-signer is locked (until an admin unlocks it) or unreachable: the transfer
+		// waits, snoozing never discards the job
+		delay := signerRetryDelay(job.Attempt)
+		s.logger.Warnw("signer unavailable, transfer postponed",
+			"transfer_id", transfer.ID, "blockchain", transfer.Blockchain, "retry_in", delay, "error", err)
+		return river.JobSnooze(delay)
+	}
+
+	return err
+}
+
+// signerRetryDelay grows from 15 seconds to 5 minutes with the attempts.
+func signerRetryDelay(attempt int) time.Duration {
+	const (
+		first = 15 * time.Second
+		limit = 5 * time.Minute
+	)
+	delay := first
+	for i := 1; i < attempt && delay < limit; i++ {
+		delay *= 2
+	}
+	return min(delay, limit)
 }
 
 func (s *TransferWorkflowWorker) handleBtcFSM(ctx context.Context, transfer *models.Transfer) error {

@@ -179,3 +179,12 @@ transfers:
 use_cache_for_wallets: true
 updater:
   base_url: http://localhost:8081
+signer:
+  mode: ""
+  addr: ""
+  ca_file: ""
+  server_pin: ""
+  cert_file: ""
+  key_file: ""
+  identity_public_key: ""
+  timeout: 30s

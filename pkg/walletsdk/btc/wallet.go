@@ -84,47 +84,11 @@ func (s WalletSDK) GenerateAddress(addressType AddressType, mnemonic, passphrase
 		return nil, err
 	}
 
-	// get seed from mnemonic and passphrase
-	seed := bip39.NewSeed(mnemonic, passphrase)
-
-	// Create master key
-	masterKey, err := hdkeychain.NewMaster(seed, s.chainParams)
+	masterKey, changeKey, err := s.changeKey(addressType, bip39.NewSeed(mnemonic, passphrase))
 	if err != nil {
-		return nil, fmt.Errorf("failed to create master key: %w", err)
+		return nil, err
 	}
 
-	// Get purpose key based on address type
-	var purpose uint32
-	switch addressType {
-	case AddressTypeP2PKH:
-		purpose = 44
-	case AddressTypeP2SH:
-		purpose = 49
-	case AddressTypeP2WPKH:
-		purpose = 84
-	case AddressTypeP2TR:
-		purpose = 86
-	default:
-		return nil, fmt.Errorf("unsupported address type")
-	}
-
-	// Derivation path: m / purpose' / 0' / 0' / 0 / sequenceNumber.
-	purposeKey, err := masterKey.Derive(hdkeychain.HardenedKeyStart + purpose)
-	if err != nil {
-		return nil, fmt.Errorf("failed to derive purpose key: %w", err)
-	}
-	coinKey, err := purposeKey.Derive(hdkeychain.HardenedKeyStart + 0)
-	if err != nil {
-		return nil, fmt.Errorf("failed to derive coin key: %w", err)
-	}
-	accountKey, err := coinKey.Derive(hdkeychain.HardenedKeyStart + 0)
-	if err != nil {
-		return nil, fmt.Errorf("failed to derive account key: %w", err)
-	}
-	changeKey, err := accountKey.Derive(0)
-	if err != nil {
-		return nil, fmt.Errorf("failed to derive change key: %w", err)
-	}
 	childKey, err := changeKey.Derive(sequenceNumber)
 	if err != nil {
 		return nil, fmt.Errorf("failed to derive address key: %w", err)
@@ -137,44 +101,9 @@ func (s WalletSDK) GenerateAddress(addressType AddressType, mnemonic, passphrase
 	}
 	pubKey := privKey.PubKey()
 
-	var addr btcutil.Address
-
-	switch addressType {
-	case AddressTypeP2PKH: // Legacy address P2PKH.
-		pubKeyHash := btcutil.Hash160(pubKey.SerializeCompressed())
-		addr, err = btcutil.NewAddressPubKeyHash(pubKeyHash, s.chainParams)
-		if err != nil {
-			return nil, fmt.Errorf("failed to create P2PKH address: %w", err)
-		}
-	case AddressTypeP2SH: // SegWit (nested segwit) address
-		pubKeyHash := btcutil.Hash160(pubKey.SerializeCompressed())
-		witAddr, err := btcutil.NewAddressWitnessPubKeyHash(pubKeyHash, s.chainParams)
-		if err != nil {
-			return nil, fmt.Errorf("failed to create witness address: %w", err)
-		}
-		redeemScript, err := txscript.PayToAddrScript(witAddr)
-		if err != nil {
-			return nil, fmt.Errorf("failed to create redeem script: %w", err)
-		}
-		addr, err = btcutil.NewAddressScriptHash(redeemScript, s.chainParams)
-		if err != nil {
-			return nil, fmt.Errorf("failed to create P2SH address: %w", err)
-		}
-	case AddressTypeP2WPKH: // Native SegWit (Bech32) address
-		pubKeyHash := btcutil.Hash160(pubKey.SerializeCompressed())
-		addr, err = btcutil.NewAddressWitnessPubKeyHash(pubKeyHash, s.chainParams)
-		if err != nil {
-			return nil, fmt.Errorf("failed to create P2WPKH address: %w", err)
-		}
-	case AddressTypeP2TR: // Taproot address
-		tapKey := txscript.ComputeTaprootKeyNoScript(pubKey)
-		tweakedPubKeyHash := schnorr.SerializePubKey(tapKey)
-		addr, err = btcutil.NewAddressTaproot(tweakedPubKeyHash, s.chainParams)
-		if err != nil {
-			return nil, err
-		}
-	default:
-		return nil, fmt.Errorf("unsupported address type")
+	addr, err := s.addressFromPubKey(addressType, pubKey)
+	if err != nil {
+		return nil, err
 	}
 
 	// Generate WIF from private key.
@@ -236,4 +165,137 @@ func (s WalletSDK) DecodeAddressType(address string) (AddressType, error) {
 func (s WalletSDK) ValidateAddress(address string) bool {
 	_, err := btcutil.DecodeAddress(address, s.chainParams)
 	return err == nil
+}
+
+// addressFromPubKey encodes the public key as an address of the type.
+func (s WalletSDK) addressFromPubKey(addressType AddressType, pubKey *btcec.PublicKey) (btcutil.Address, error) {
+	var (
+		addr btcutil.Address
+		err  error
+	)
+
+	switch addressType {
+	case AddressTypeP2PKH: // Legacy address P2PKH.
+		pubKeyHash := btcutil.Hash160(pubKey.SerializeCompressed())
+		addr, err = btcutil.NewAddressPubKeyHash(pubKeyHash, s.chainParams)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create P2PKH address: %w", err)
+		}
+	case AddressTypeP2SH: // SegWit (nested segwit) address
+		pubKeyHash := btcutil.Hash160(pubKey.SerializeCompressed())
+		witAddr, err := btcutil.NewAddressWitnessPubKeyHash(pubKeyHash, s.chainParams)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create witness address: %w", err)
+		}
+		redeemScript, err := txscript.PayToAddrScript(witAddr)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create redeem script: %w", err)
+		}
+		addr, err = btcutil.NewAddressScriptHash(redeemScript, s.chainParams)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create P2SH address: %w", err)
+		}
+	case AddressTypeP2WPKH: // Native SegWit (Bech32) address
+		pubKeyHash := btcutil.Hash160(pubKey.SerializeCompressed())
+		addr, err = btcutil.NewAddressWitnessPubKeyHash(pubKeyHash, s.chainParams)
+		if err != nil {
+			return nil, fmt.Errorf("failed to create P2WPKH address: %w", err)
+		}
+	case AddressTypeP2TR: // Taproot address
+		tapKey := txscript.ComputeTaprootKeyNoScript(pubKey)
+		tweakedPubKeyHash := schnorr.SerializePubKey(tapKey)
+		addr, err = btcutil.NewAddressTaproot(tweakedPubKeyHash, s.chainParams)
+		if err != nil {
+			return nil, err
+		}
+	default:
+		return nil, fmt.Errorf("unsupported address type")
+	}
+
+	return addr, nil
+}
+
+// purpose returns the BIP purpose of the address type.
+func purpose(addressType AddressType) (uint32, error) {
+	switch addressType {
+	case AddressTypeP2PKH:
+		return 44, nil
+	case AddressTypeP2SH:
+		return 49, nil
+	case AddressTypeP2WPKH:
+		return 84, nil
+	case AddressTypeP2TR:
+		return 86, nil
+	default:
+		return 0, fmt.Errorf("unsupported address type")
+	}
+}
+
+// AccountPath returns the path of the change-level node of the address type.
+func AccountPath(addressType AddressType) (string, error) {
+	p, err := purpose(addressType)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("m/%d'/0'/0'/0", p), nil
+}
+
+// changeKey derives the master key and the change-level node m/purpose'/0'/0'/0 from the seed.
+func (s WalletSDK) changeKey(addressType AddressType, seed []byte) (*hdkeychain.ExtendedKey, *hdkeychain.ExtendedKey, error) {
+	p, err := purpose(addressType)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	masterKey, err := hdkeychain.NewMaster(seed, s.chainParams)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to create master key: %w", err)
+	}
+
+	// Derivation path: m / purpose' / 0' / 0' / 0 / sequenceNumber.
+	key := masterKey
+	for _, idx := range []uint32{hdkeychain.HardenedKeyStart + p, hdkeychain.HardenedKeyStart + 0, hdkeychain.HardenedKeyStart + 0, 0} {
+		if key, err = key.Derive(idx); err != nil {
+			return nil, nil, fmt.Errorf("failed to derive %d: %w", idx, err)
+		}
+	}
+
+	return masterKey, key, nil
+}
+
+// AccountKey returns the compressed public key and the chain code of the change-level node.
+// Addresses are derived from them by AddressFromAccount, without private keys.
+func (s WalletSDK) AccountKey(addressType AddressType, seed []byte) ([]byte, []byte, error) {
+	_, changeKey, err := s.changeKey(addressType, seed)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	pubKey, err := changeKey.ECPubKey()
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to get change public key: %w", err)
+	}
+
+	return pubKey.SerializeCompressed(), changeKey.ChainCode(), nil
+}
+
+// AddressFromAccount derives the address of the sequence from the change-level public node.
+func (s WalletSDK) AddressFromAccount(addressType AddressType, pubKey, chainCode []byte, sequence uint32) (string, error) {
+	node := hdkeychain.NewExtendedKey(s.chainParams.HDPublicKeyID[:], pubKey, chainCode, []byte{0, 0, 0, 0}, 4, 0, false)
+	child, err := node.Derive(sequence)
+	if err != nil {
+		return "", fmt.Errorf("failed to derive address key: %w", err)
+	}
+
+	childPubKey, err := child.ECPubKey()
+	if err != nil {
+		return "", fmt.Errorf("failed to get address public key: %w", err)
+	}
+
+	addr, err := s.addressFromPubKey(addressType, childPubKey)
+	if err != nil {
+		return "", err
+	}
+
+	return addr.String(), nil
 }

@@ -4,6 +4,8 @@ import (
 	"sync"
 	"sync/atomic"
 
+	"github.com/dv-net/dv-processing/internal/signer"
+
 	"github.com/dv-net/dv-processing/internal/blockchains"
 	"github.com/dv-net/dv-processing/internal/rmanager"
 
@@ -24,6 +26,7 @@ const (
 )
 
 type Service struct {
+	signer signer.Signer
 	logger logger.Logger
 	config *config.Config
 	store  store.IStore
@@ -51,6 +54,7 @@ func New(
 	blockchains *blockchains.Blockchains,
 	rmanager *rmanager.Service,
 	ownersSvc *owners.Service,
+	sgn signer.Signer,
 ) *Service {
 	svc := &Service{
 		logger:      l,
@@ -63,6 +67,7 @@ func New(
 		blockchains: blockchains,
 		rmanager:    rmanager,
 		ownersSvc:   ownersSvc,
+		signer:      sgn,
 	}
 	return svc
 }

@@ -112,22 +112,23 @@ func (s *FSM) sending(ctx context.Context, _ *workflow.Workflow, _ *workflow.Sta
 		return fmt.Errorf("get sequence by wallet type: %w", err)
 	}
 
-	// get wallet creds
-	wcreds, err := s.getWalletCreds(ctx, s.transfer.OwnerID, uint32(sequence)) //nolint:gosec
+	sctx, err := s.transferSignContext(ctx)
 	if err != nil {
-		return fmt.Errorf("get wallet creds: %w", err)
+		return err
 	}
+
+	from := newSender(fromAddress, sequence)
 
 	var stateData map[string]any
 	var newTx *types.Transaction
 
 	if s.transfer.AssetIdentifier == s.evm.Blockchain().GetAssetIdentifier() {
-		newTx, stateData, err = s.sendBaseAsset(ctx, wcreds, toAddress, amount, estimateResult)
+		newTx, stateData, err = s.sendBaseAsset(ctx, sctx, from, toAddress, amount, estimateResult)
 		if err != nil {
 			return fmt.Errorf("send %s: %w", s.evm.Blockchain().GetAssetIdentifier(), err)
 		}
 	} else {
-		newTx, stateData, err = s.sendERC20(ctx, wcreds, s.transfer.AssetIdentifier, toAddress, amount, assetDecimals, estimateResult)
+		newTx, stateData, err = s.sendERC20(ctx, sctx, from, s.transfer.AssetIdentifier, toAddress, amount, assetDecimals, estimateResult)
 		if err != nil {
 			return fmt.Errorf("send erc20: %w", err)
 		}

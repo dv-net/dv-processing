@@ -14,7 +14,9 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/dv-net/dv-processing/internal/constants"
+	"github.com/dv-net/dv-processing/internal/fsm/signctx"
 	"github.com/dv-net/dv-processing/internal/models"
+	"github.com/dv-net/dv-processing/internal/signer"
 	"github.com/dv-net/dv-processing/internal/util"
 	"github.com/dv-net/dv-processing/internal/workflow"
 	"github.com/dv-net/dv-processing/pkg/utils"
@@ -228,14 +230,13 @@ func (s *FSM) contractActivation(ctx context.Context, step *workflow.Step, addre
 		return fmt.Errorf("create unsigned activation transaction: %w", err)
 	}
 
-	// get wallet creds
-	wcreds, err := s.getWalletCreds(ctx, s.transfer.OwnerID, uint32(processingWallet.Sequence)) //nolint:gosec
+	sctx, err := signctx.ToOwned(ctx, s.bs.Wallets(), s.transfer, wconstants.BlockchainTypeTron, signer.PurposeGasTopUp, address)
 	if err != nil {
-		return fmt.Errorf("get wallet creds: %w", err)
+		return fmt.Errorf("activation sign context: %w", err)
 	}
 
 	// sign transaction
-	if err = s.tron.SignTransaction(tx.Transaction, wcreds.PrivateKey); err != nil {
+	if err = s.signTx(ctx, sctx, newSender(processingWallet.Address, processingWallet.Sequence), tx); err != nil {
 		return fmt.Errorf("sign activation transaction: %w", err)
 	}
 
@@ -388,13 +389,12 @@ func (s *FSM) burnTRXActivation(ctx context.Context, address string) (bool, erro
 		return false, fmt.Errorf("processing wallet balance is less than %s trx", accountActivationFee.Trx.String())
 	}
 
-	// get wallet creds
-	wcreds, err := s.getWalletCreds(ctx, s.transfer.OwnerID, uint32(processingWallet.Sequence)) //nolint:gosec
+	sctx, err := signctx.ToOwned(ctx, s.bs.Wallets(), s.transfer, wconstants.BlockchainTypeTron, signer.PurposeGasTopUp, address)
 	if err != nil {
-		return false, fmt.Errorf("get wallet creds: %w", err)
+		return false, fmt.Errorf("activation sign context: %w", err)
 	}
 
-	_, err = s.systemActivation(ctx, wcreds, address)
+	_, err = s.systemActivation(ctx, sctx, newSender(processingWallet.Address, processingWallet.Sequence), address)
 	if err != nil {
 		return false, fmt.Errorf("system activation: %w", err)
 	}
@@ -511,13 +511,12 @@ func (s *FSM) sendTRXForBurn(ctx context.Context, wf *workflow.Workflow, _ *work
 		return fmt.Errorf("not enough trx on processing wallet: %s", sentTrxAmount.String())
 	}
 
-	// get wallet creds
-	wcreds, err := s.getWalletCreds(ctx, s.transfer.OwnerID, uint32(processingWallet.Sequence)) //nolint:gosec
+	sctx, err := signctx.ToOwned(ctx, s.bs.Wallets(), s.transfer, wconstants.BlockchainTypeTron, signer.PurposeGasTopUp, s.transfer.GetFromAddress())
 	if err != nil {
-		return fmt.Errorf("get wallet creds: %w", err)
+		return fmt.Errorf("gas top-up sign context: %w", err)
 	}
 
-	_, err = s.sendTRX(ctx, wcreds, s.transfer.GetFromAddress(), sentTrxAmount)
+	_, err = s.sendTRX(ctx, sctx, newSender(processingWallet.Address, processingWallet.Sequence), s.transfer.GetFromAddress(), sentTrxAmount)
 	if err != nil {
 		return fmt.Errorf("send trx: %w", err)
 	}
@@ -627,11 +626,12 @@ func (s *FSM) delegateResources(ctx context.Context, wf *workflow.Workflow, _ *w
 		return fmt.Errorf("check processing wallet bandwidth: %w", err)
 	}
 
-	// get wallet creds
-	wcreds, err := s.getWalletCreds(ctx, s.transfer.OwnerID, uint32(processingWallet.Sequence)) //nolint:gosec
+	sctx, err := signctx.ToOwned(ctx, s.bs.Wallets(), s.transfer, wconstants.BlockchainTypeTron, signer.PurposeResourceDelegate, s.transfer.GetFromAddress())
 	if err != nil {
-		return fmt.Errorf("get wallet creds: %w", err)
+		return fmt.Errorf("delegate sign context: %w", err)
 	}
+
+	from := newSender(processingWallet.Address, processingWallet.Sequence)
 
 	stateData := xsync.NewMap[string, any]()
 	stateData.Store("proecssing_wallet_available_resources", processingResources)
@@ -676,7 +676,7 @@ func (s *FSM) delegateResources(ctx context.Context, wf *workflow.Workflow, _ *w
 				return nil
 			}
 
-			tx, delegateData, err := s.delegateResource(egCtx, wcreds, s.transfer.GetFromAddress(), amount, resourceType)
+			tx, delegateData, err := s.delegateResource(egCtx, sctx, from, s.transfer.GetFromAddress(), amount, resourceType)
 			if err != nil {
 				return fmt.Errorf("delegate %s resource: %w", resourceType.String(), err)
 			}

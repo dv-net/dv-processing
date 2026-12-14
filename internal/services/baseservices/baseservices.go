@@ -18,6 +18,7 @@ import (
 	"github.com/dv-net/dv-processing/internal/services/transfers"
 	"github.com/dv-net/dv-processing/internal/services/wallets"
 	"github.com/dv-net/dv-processing/internal/services/webhooks"
+	"github.com/dv-net/dv-processing/internal/signer"
 	"github.com/dv-net/dv-processing/internal/store"
 	"github.com/dv-net/dv-processing/internal/updater"
 	"github.com/dv-net/dv-processing/pkg/walletsdk"
@@ -49,6 +50,7 @@ type IBaseServices interface { //nolint:interfacebloat
 	Doge() *doge.Doge
 	RManager() *rmanager.Service
 	Updater() *updater.Service
+	Signer() signer.Signer
 }
 
 type service struct {
@@ -64,6 +66,7 @@ type service struct {
 	transfers          *transfers.Service
 	rmanager           *rmanager.Service
 	upd                *updater.Service
+	signer             signer.Signer
 }
 
 func New(
@@ -79,11 +82,16 @@ func New(
 	walletSDK *walletsdk.SDK,
 ) (IBaseServices, error) {
 	clientsSvc := clients.New(st)
-	walletsSvc := wallets.New(l, conf, st, publisher, walletSDK)
-	ownersSvc := owners.New(conf, st, walletsSvc)
+	signerKeys := wallets.NewSignerKeys(st)
+	sgn, identity, err := newSigner(ctx, l, conf, st, blockchains, signerKeys)
+	if err != nil {
+		return nil, err
+	}
+	walletsSvc := wallets.New(l, conf, st, publisher, walletSDK, sgn, signerKeys, identity)
+	ownersSvc := owners.New(conf, st, walletsSvc, sgn)
 	processedblocksSvc := processedblocks.New(st)
 	processedincidentsSvc := processedincidents.New(st)
-	transfersSvc := transfers.New(l, conf, st, walletsSvc, explorerProxySvc, blockchains, rmanager, ownersSvc)
+	transfersSvc := transfers.New(l, conf, st, walletsSvc, explorerProxySvc, blockchains, rmanager, ownersSvc, sgn)
 	webhooksSvc := webhooks.New(l, conf, st, transfersSvc, ownersSvc)
 	upd, err := updater.NewService(ctx, l, conf)
 	if err != nil {
@@ -102,6 +110,7 @@ func New(
 		blockchains:        blockchains,
 		rmanager:           rmanager,
 		upd:                upd,
+		signer:             sgn,
 	}, nil
 }
 
@@ -123,4 +132,5 @@ func (s *service) ETH() *evm.EVM                                   { return s.bl
 func (s *service) BinanceSmartChain() *evm.EVM                     { return s.blockchains.BinanceSmartChain }
 func (s *service) RManager() *rmanager.Service                     { return s.rmanager }
 func (s *service) Updater() *updater.Service                       { return s.upd }
+func (s *service) Signer() signer.Signer                           { return s.signer }
 func (s *service) Doge() *doge.Doge                                { return s.blockchains.Dogecoin }

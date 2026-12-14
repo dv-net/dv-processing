@@ -19,6 +19,7 @@ linters:
     - errcheck
     - errname
     - errorlint
+    - forbidigo
     - forcetypeassert
     - funlen
     - gocheckcompilerdirectives
@@ -63,6 +64,54 @@ linters:
           deny:
             - pkg: github.com/pkg/errors
               desc: use errors package instead
+        # the mnemonic signer is only a reference for tests: processing signs through dv-signer
+        reference-signer:
+          list-mode: lax
+          files:
+            - $all
+            - "!$test"
+            - "!**/internal/signer/reference/**"
+          deny:
+            - pkg: github.com/dv-net/dv-processing/internal/signer/reference
+              desc: test reference only; processing signs through dv-signer (internal/signer/remote)
+    forbidigo:
+      analyze-types: true
+      forbid:
+        # Processing derives no private keys: dv-signer signs. Only the test reference
+        # (internal/signer/reference) and pkg/walletsdk itself may.
+        - pattern: ^evm\.(WalletPubKeyHash|AddressSecret)$
+          pkg: ^github\.com/dv-net/dv-processing/pkg/walletsdk/evm$
+          msg: sign EVM transactions through internal/signer
+        # Tron private keys likewise.
+        - pattern: ^tron\.(WalletPubKeyHash|AddressSecret)$
+          pkg: ^github\.com/dv-net/dv-processing/pkg/walletsdk/tron$
+          msg: sign Tron transactions through internal/signer
+        - pattern: ^tron\.Tron\.SignTransaction$
+          pkg: ^github\.com/dv-net/dv-processing/pkg/walletsdk/tron$
+          msg: sign Tron transactions through internal/signer
+        - pattern: ^types\.SignTx$
+          pkg: ^github\.com/ethereum/go-ethereum/core/types$
+          msg: sign EVM transactions through internal/signer
+        - pattern: ^bind\.NewKeyedTransactor.*$
+          pkg: ^github\.com/ethereum/go-ethereum/accounts/abi/bind$
+          msg: sign EVM transactions through internal/signer
+        # BTC-like: the builder signs only inside the signer, and nobody else reads the keys.
+        - pattern: ^(btc|ltc|bch|doge)\.TxBuilder\.SignTx$
+          pkg: ^github\.com/dv-net/dv-processing/pkg/walletsdk/(btc|ltc|bch|doge)$
+          msg: sign BTC-like transactions through internal/signer
+        - pattern: ^(btc|ltc|bch|doge)\.(GenerateAddressData|TxInput)\.(PrivateKey|PrivateKeyWIF)$
+          pkg: ^github\.com/dv-net/dv-processing/pkg/walletsdk/(btc|ltc|bch|doge)$
+          msg: BTC-like private keys are used only by internal/signer
+        # Derivation from the mnemonic is the signer's: processing derives addresses from account keys.
+        - pattern: ^walletsdk\.SDK\.(AccountKeys|AddressWallet|GenerateAddress)$
+          pkg: ^github\.com/dv-net/dv-processing/pkg/walletsdk$
+          msg: derive addresses from account keys (wallets.AccountKeys); the mnemonic is the signer's
+        - pattern: ^(btc|ltc|bch|doge)\.WalletSDK\.(GenerateAddress|AccountKey)$
+          pkg: ^github\.com/dv-net/dv-processing/pkg/walletsdk/(btc|ltc|bch|doge)$
+          msg: derive addresses from account keys (wallets.AccountKeys); the mnemonic is the signer's
+        - pattern: ^(evm|tron)\.(AccountKey|AddressWallet)$
+          pkg: ^github\.com/dv-net/dv-processing/pkg/walletsdk/(evm|tron)$
+          msg: derive addresses from account keys (wallets.AccountKeys); the mnemonic is the signer's
     funlen:
       lines: 180
       statements: -1
@@ -89,6 +138,9 @@ linters:
           - funlen
           - misspell
         path: _test\.go
+      - linters:
+          - forbidigo
+        path: ^(internal/signer/reference|pkg/walletsdk)/
       - path: (.+)\.go$
         text: missing type in composite literal
       - path: (.+)\.go$

@@ -59,35 +59,9 @@ func (s WalletSDK) GenerateAddress(mnemonic, passphrase string, sequenceNumber u
 		return nil, fmt.Errorf("invalid mnemonic")
 	}
 
-	seed := bip39.NewSeed(mnemonic, passphrase)
-
-	masterKey, err := hdkeychain.NewMaster(seed, s.chainParams)
+	masterKey, changeKey, err := s.changeKey(bip39.NewSeed(mnemonic, passphrase))
 	if err != nil {
-		return nil, fmt.Errorf("failed to create master key: %w", err)
-	}
-
-	// Derive the purpose key (44' for BIP-44)
-	purposeKey, err := masterKey.Child(hdkeychain.HardenedKeyStart + 44)
-	if err != nil {
-		return nil, fmt.Errorf("failed to derive purpose key (44'): %w", err)
-	}
-
-	// Derive the coin type key (145' for BCH)
-	coinTypeKey, err := purposeKey.Child(hdkeychain.HardenedKeyStart + s.chainParams.HDCoinType)
-	if err != nil {
-		return nil, fmt.Errorf("failed to derive coin type key (145'): %w", err)
-	}
-
-	// Derive the account key (0' for the first account)
-	accountKey, err := coinTypeKey.Child(hdkeychain.HardenedKeyStart + 0)
-	if err != nil {
-		return nil, fmt.Errorf("failed to derive account key (0'): %w", err)
-	}
-
-	// Derive the change key (0 for external addresses)
-	changeKey, err := accountKey.Child(0)
-	if err != nil {
-		return nil, fmt.Errorf("failed to derive change key: %w", err)
+		return nil, err
 	}
 
 	// Derive the address key using the sequence number
@@ -246,4 +220,75 @@ func IsLegacyAddress(address string, params *chaincfg.Params) (bool, error) {
 func (s WalletSDK) ValidateAddress(address string) bool {
 	_, err := bchutil.DecodeAddress(address, s.chainParams)
 	return err == nil
+}
+
+// AccountPath returns the path of the change-level node; the coin type comes from the chain parameters.
+func (s WalletSDK) AccountPath() string {
+	return fmt.Sprintf("m/44'/%d'/0'/0", s.chainParams.HDCoinType)
+}
+
+// changeKey derives the master key and the change-level node m/44'/coin'/0'/0 from the seed.
+// It uses bchutil Child, as GenerateAddress always did: addresses issued before must not change.
+func (s WalletSDK) changeKey(seed []byte) (*hdkeychain.ExtendedKey, *hdkeychain.ExtendedKey, error) {
+	masterKey, err := hdkeychain.NewMaster(seed, s.chainParams)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to create master key: %w", err)
+	}
+
+	key := masterKey
+	for _, idx := range []uint32{hdkeychain.HardenedKeyStart + 44, hdkeychain.HardenedKeyStart + s.chainParams.HDCoinType, hdkeychain.HardenedKeyStart + 0, 0} {
+		if key, err = key.Child(idx); err != nil {
+			return nil, nil, fmt.Errorf("failed to derive %d: %w", idx, err)
+		}
+	}
+
+	return masterKey, key, nil
+}
+
+// AccountKey returns the compressed public key and the chain code of the change-level node.
+func (s WalletSDK) AccountKey(seed []byte) ([]byte, []byte, error) {
+	_, changeKey, err := s.changeKey(seed)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	pubKey, err := changeKey.ECPubKey()
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to get change public key: %w", err)
+	}
+
+	// bchutil has no chain code accessor: take it from the serialized public key,
+	// version(4) depth(1) fingerprint(4) child(4) chain code(32) key(33) checksum(4)
+	neutered, err := changeKey.Neuter()
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to neuter change key: %w", err)
+	}
+	serialized := base58.Decode(neutered.String())
+	if len(serialized) != 82 {
+		return nil, nil, fmt.Errorf("unexpected extended key length %d", len(serialized))
+	}
+	chainCode := append([]byte(nil), serialized[13:45]...)
+
+	return pubKey.SerializeCompressed(), chainCode, nil
+}
+
+// AddressFromAccount derives the address of the sequence from the change-level public node.
+func (s WalletSDK) AddressFromAccount(pubKey, chainCode []byte, sequence uint32) (string, error) {
+	node := hdkeychain.NewExtendedKey(s.chainParams.HDPublicKeyID[:], pubKey, chainCode, []byte{0, 0, 0, 0}, 4, 0, false)
+	child, err := node.Child(sequence)
+	if err != nil {
+		return "", fmt.Errorf("failed to derive address key: %w", err)
+	}
+
+	childPubKey, err := child.ECPubKey()
+	if err != nil {
+		return "", fmt.Errorf("failed to get address public key: %w", err)
+	}
+
+	addr, err := bchutil.NewAddressPubKeyHash(bchutil.Hash160(childPubKey.SerializeCompressed()), s.chainParams)
+	if err != nil {
+		return "", fmt.Errorf("failed to create public address: %w", err)
+	}
+
+	return addr.String(), nil
 }

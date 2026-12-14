@@ -22,3 +22,8 @@ func WithTx(tx pgx.Tx) Option {
 		o.Tx = tx
 	}
 }
+
+// TxFrom returns the transaction passed in opts, or nil.
+func TxFrom(opts ...Option) pgx.Tx {
+	return parseOptions(opts...).Tx
+}

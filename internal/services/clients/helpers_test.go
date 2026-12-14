@@ -1,19 +1,26 @@
 package clients
 
 import (
-	"context"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 )
 
-func TestValidateDomain(t *testing.T) {
-	t.Run("valid domain", func(t *testing.T) {
-		domain := "example.com"
-		require.True(t, validateDomain(context.Background(), domain))
-	})
-	t.Run("invalid domain", func(t *testing.T) {
-		domain := "1.com"
-		require.False(t, validateDomain(context.Background(), domain))
-	})
+func TestValidateCallbackURL(t *testing.T) {
+	for name, tc := range map[string]struct {
+		url  string
+		want bool
+	}{
+		"https":          {"https://example.com/callback", true},
+		"http with port": {"http://127.0.0.1:8080/callback", true},
+		"empty":          {"", false},
+		"no scheme":      {"example.com/callback", false},
+		"other scheme":   {"ftp://example.com/callback", false},
+		"no host":        {"https:///callback", false},
+		"malformed":      {"http://exa mple.com", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			require.Equal(t, tc.want, validateCallbackURL(tc.url))
+		})
+	}
 }

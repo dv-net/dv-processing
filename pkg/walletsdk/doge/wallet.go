@@ -71,28 +71,11 @@ func (s *WalletSDK) GenerateAddress(mnemonic, passphrase string, sequenceNumber 
 		return nil, fmt.Errorf("invalid mnemonic")
 	}
 
-	seed := bip39.NewSeed(mnemonic, passphrase)
-	masterKey, err := hdkeychain.NewMaster(seed, s.chainParams)
+	masterKey, changeKey, err := s.changeKey(bip39.NewSeed(mnemonic, passphrase))
 	if err != nil {
-		return nil, fmt.Errorf("failed to create master key: %w", err)
+		return nil, err
 	}
 
-	purposeKey, err := masterKey.Derive(hdkeychain.HardenedKeyStart + purpose)
-	if err != nil {
-		return nil, fmt.Errorf("failed to derive purpose key: %w", err)
-	}
-	coinKey, err := purposeKey.Derive(hdkeychain.HardenedKeyStart + 3) // Dogecoin coin type
-	if err != nil {
-		return nil, fmt.Errorf("failed to derive coin key: %w", err)
-	}
-	accountKey, err := coinKey.Derive(hdkeychain.HardenedKeyStart + 0)
-	if err != nil {
-		return nil, fmt.Errorf("failed to derive account key: %w", err)
-	}
-	changeKey, err := accountKey.Derive(0)
-	if err != nil {
-		return nil, fmt.Errorf("failed to derive change key: %w", err)
-	}
 	childKey, err := changeKey.Derive(sequenceNumber)
 	if err != nil {
 		return nil, fmt.Errorf("failed to derive address key: %w", err)
@@ -104,10 +87,7 @@ func (s *WalletSDK) GenerateAddress(mnemonic, passphrase string, sequenceNumber 
 	}
 	pubKey := privKey.PubKey()
 
-	var addr ltcutil.Address
-
-	pubKeyHash := ltcutil.Hash160(pubKey.SerializeCompressed())
-	addr, err = ltcutil.NewAddressPubKeyHash(pubKeyHash, s.chainParams)
+	addr, err := s.addressFromPubKey(pubKey)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create P2PKH address: %w", err)
 	}
@@ -170,4 +150,65 @@ func DecodeAddressType(address string, chainParams *chaincfg.Params) (AddressTyp
 	default:
 		return "", fmt.Errorf("unknown address type: %T", addr)
 	}
+}
+
+// addressFromPubKey encodes the public key as a P2PKH address.
+func (s *WalletSDK) addressFromPubKey(pubKey *btcec.PublicKey) (ltcutil.Address, error) {
+	return ltcutil.NewAddressPubKeyHash(ltcutil.Hash160(pubKey.SerializeCompressed()), s.chainParams)
+}
+
+// AccountPath is the path of the change-level node; coin type 3 on testnet too.
+const AccountPath = "m/44'/3'/0'/0"
+
+// changeKey derives the master key and the change-level node m/44'/3'/0'/0 from the seed.
+func (s *WalletSDK) changeKey(seed []byte) (*hdkeychain.ExtendedKey, *hdkeychain.ExtendedKey, error) {
+	masterKey, err := hdkeychain.NewMaster(seed, s.chainParams)
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to create master key: %w", err)
+	}
+
+	key := masterKey
+	for _, idx := range []uint32{hdkeychain.HardenedKeyStart + purpose, hdkeychain.HardenedKeyStart + 3, hdkeychain.HardenedKeyStart + 0, 0} {
+		if key, err = key.Derive(idx); err != nil {
+			return nil, nil, fmt.Errorf("failed to derive %d: %w", idx, err)
+		}
+	}
+
+	return masterKey, key, nil
+}
+
+// AccountKey returns the compressed public key and the chain code of the change-level node.
+func (s *WalletSDK) AccountKey(seed []byte) ([]byte, []byte, error) {
+	_, changeKey, err := s.changeKey(seed)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	pubKey, err := changeKey.ECPubKey()
+	if err != nil {
+		return nil, nil, fmt.Errorf("failed to get change public key: %w", err)
+	}
+
+	return pubKey.SerializeCompressed(), changeKey.ChainCode(), nil
+}
+
+// AddressFromAccount derives the address of the sequence from the change-level public node.
+func (s *WalletSDK) AddressFromAccount(pubKey, chainCode []byte, sequence uint32) (string, error) {
+	node := hdkeychain.NewExtendedKey(s.chainParams.HDPublicKeyID[:], pubKey, chainCode, []byte{0, 0, 0, 0}, 4, 0, false)
+	child, err := node.Derive(sequence)
+	if err != nil {
+		return "", fmt.Errorf("failed to derive address key: %w", err)
+	}
+
+	childPubKey, err := child.ECPubKey()
+	if err != nil {
+		return "", fmt.Errorf("failed to get address public key: %w", err)
+	}
+
+	addr, err := s.addressFromPubKey(childPubKey)
+	if err != nil {
+		return "", err
+	}
+
+	return addr.String(), nil
 }

@@ -8,6 +8,7 @@ package repo_owners
 import (
 	"context"
 
+	"github.com/dv-net/dv-processing/internal/models"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgtype"
 )
@@ -18,6 +19,68 @@ update owners set otp_confirmed = true where id = $1
 
 func (q *Queries) ConfirmTwoFactorAuth(ctx context.Context, id uuid.UUID) error {
 	_, err := q.db.Exec(ctx, confirmTwoFactorAuth, id)
+	return err
+}
+
+const createReservation = `-- name: CreateReservation :exec
+insert into owner_reservations (id, client_id, external_id, expires_at) values ($1, $2, $3, $4)
+`
+
+type CreateReservationParams struct {
+	ID         uuid.UUID          `db:"id" json:"id"`
+	ClientID   uuid.UUID          `db:"client_id" json:"client_id"`
+	ExternalID string             `db:"external_id" json:"external_id"`
+	ExpiresAt  pgtype.Timestamptz `db:"expires_at" json:"expires_at"`
+}
+
+// Hands out an owner id for PrepareCreate.
+func (q *Queries) CreateReservation(ctx context.Context, arg CreateReservationParams) error {
+	_, err := q.db.Exec(ctx, createReservation,
+		arg.ID,
+		arg.ClientID,
+		arg.ExternalID,
+		arg.ExpiresAt,
+	)
+	return err
+}
+
+const createWithID = `-- name: CreateWithID :one
+insert into owners (id, external_id, client_id, mnemonic, created_at)
+values ($1, $2, $3, '', now())
+returning id, external_id, client_id, mnemonic, pass_phrase, otp_secret, otp_confirmed, created_at, updated_at, otp_data
+`
+
+type CreateWithIDParams struct {
+	ID         uuid.UUID `db:"id" json:"id"`
+	ExternalID string    `db:"external_id" json:"external_id" validate:"required"`
+	ClientID   uuid.UUID `db:"client_id" json:"client_id" validate:"required,uuid4"`
+}
+
+// Creates an owner with the reserved id. The mnemonic is kept by dv-signer only.
+func (q *Queries) CreateWithID(ctx context.Context, arg CreateWithIDParams) (*models.Owner, error) {
+	row := q.db.QueryRow(ctx, createWithID, arg.ID, arg.ExternalID, arg.ClientID)
+	var i models.Owner
+	err := row.Scan(
+		&i.ID,
+		&i.ExternalID,
+		&i.ClientID,
+		&i.Mnemonic,
+		&i.PassPhrase,
+		&i.OtpSecret,
+		&i.OtpConfirmed,
+		&i.CreatedAt,
+		&i.UpdatedAt,
+		&i.OtpData,
+	)
+	return &i, err
+}
+
+const deleteExpiredReservations = `-- name: DeleteExpiredReservations :exec
+delete from owner_reservations where expires_at <= now()
+`
+
+func (q *Queries) DeleteExpiredReservations(ctx context.Context) error {
+	_, err := q.db.Exec(ctx, deleteExpiredReservations)
 	return err
 }
 
@@ -46,6 +109,27 @@ update owners set otp_secret=$2 where id=$1
 func (q *Queries) SetOTPSecret(ctx context.Context, iD uuid.UUID, otpSecret pgtype.Text) error {
 	_, err := q.db.Exec(ctx, setOTPSecret, iD, otpSecret)
 	return err
+}
+
+const takeReservation = `-- name: TakeReservation :one
+delete from owner_reservations
+where id = $1 and client_id = $2 and external_id = $3 and expires_at > now()
+returning id
+`
+
+type TakeReservationParams struct {
+	ID         uuid.UUID `db:"id" json:"id"`
+	ClientID   uuid.UUID `db:"client_id" json:"client_id"`
+	ExternalID string    `db:"external_id" json:"external_id"`
+}
+
+// Takes a reservation of the client for the external id that has not expired; in the
+// transaction that creates the owner, so a failed create keeps it.
+func (q *Queries) TakeReservation(ctx context.Context, arg TakeReservationParams) (uuid.UUID, error) {
+	row := q.db.QueryRow(ctx, takeReservation, arg.ID, arg.ClientID, arg.ExternalID)
+	var id uuid.UUID
+	err := row.Scan(&id)
+	return id, err
 }
 
 const updateMnemonic = `-- name: UpdateMnemonic :exec

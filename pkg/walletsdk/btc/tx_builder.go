@@ -1,6 +1,7 @@
 package btc
 
 import (
+	"bytes"
 	"encoding/hex"
 	"fmt"
 
@@ -37,15 +38,6 @@ func NewTxBuilder(chainParams *chaincfg.Params) *TxBuilder {
 	return &TxBuilder{
 		tx:          wire.NewMsgTx(wire.TxVersion),
 		chainParams: chainParams,
-	}
-}
-
-func NewTransactionFromBuilder(builder *TxBuilder) *TxBuilder {
-	return &TxBuilder{
-		tx:          builder.tx.Copy(),
-		chainParams: builder.chainParams,
-		Inputs:      builder.Inputs,
-		outputs:     builder.outputs,
 	}
 }
 
@@ -239,26 +231,108 @@ func (s *TxBuilder) CalculateTxSize(feePerByte decimal.Decimal) CalculateTxSizeD
 	return res
 }
 
-// EmulateTxSize calculates the size of the transaction and the fee for it.
-func (s *TxBuilder) EmulateTxSize(feePerByte decimal.Decimal) (CalculateTxSizeData, error) {
-	// emulate transaction
-	clonedTx1 := NewTransactionFromBuilder(s)
+// maxECDSASigLen is the longest DER ECDSA signature with a low S (71 bytes) and the sighash byte.
+const maxECDSASigLen = 72
 
-	if err := clonedTx1.SignTx(); err != nil {
-		return CalculateTxSizeData{}, fmt.Errorf("sign cloned transaction 1: %w", err)
+// compressedPubKeyLen is the length of a compressed public key.
+const compressedPubKeyLen = 33
+
+// EstimateTxSize calculates the size of the transaction and the fee for it as if every input
+// were signed with the longest possible signature. The transaction is not signed: keys stay
+// in the signer, and the fee is never below the fee of the signed transaction.
+func (s *TxBuilder) EstimateTxSize(feePerByte decimal.Decimal) (CalculateTxSizeData, error) {
+	tx := s.tx.Copy()
+	for i, input := range s.Inputs {
+		pkScript, err := hex.DecodeString(input.PkScript)
+		if err != nil {
+			return CalculateTxSizeData{}, fmt.Errorf("decode pk script of input %d: %w", i, err)
+		}
+
+		if err := fillDummySignature(tx.TxIn[i], pkScript); err != nil {
+			return CalculateTxSizeData{}, fmt.Errorf("input %d: %w", i, err)
+		}
 	}
 
-	// calculate transaction size
-	txSizeData := clonedTx1.CalculateTxSize(feePerByte)
+	return (&TxBuilder{tx: tx, chainParams: s.chainParams}).CalculateTxSize(feePerByte), nil
+}
 
-	// emulate second transaction with the fee
-	clonedTx2 := NewTransactionFromBuilder(s)
+// fillDummySignature fills the input with a signature script and witness of the longest
+// possible size for the script type.
+func fillDummySignature(in *wire.TxIn, pkScript []byte) error {
+	sig := make([]byte, maxECDSASigLen)
+	pubKey := make([]byte, compressedPubKeyLen)
 
-	// add output with the fee to the second transaction and sign it
-	clonedTx2.MsgTx().TxOut[0].Value -= txSizeData.TotalFee.IntPart()
-	if err := clonedTx2.SignTx(); err != nil {
-		return CalculateTxSizeData{}, fmt.Errorf("sign cloned transaction 2: %w", err)
+	switch {
+	case txscript.IsPayToPubKeyHash(pkScript):
+		script, err := txscript.NewScriptBuilder().AddData(sig).AddData(pubKey).Script()
+		if err != nil {
+			return err
+		}
+		in.SignatureScript = script
+	case txscript.IsPayToScriptHash(pkScript):
+		// P2SH-P2WPKH (BIP49): the redeem script is the 22-byte witness program
+		script, err := txscript.NewScriptBuilder().AddData(make([]byte, 22)).Script()
+		if err != nil {
+			return err
+		}
+		in.SignatureScript = script
+		in.Witness = wire.TxWitness{sig, pubKey}
+	case txscript.IsPayToWitnessPubKeyHash(pkScript):
+		in.Witness = wire.TxWitness{sig, pubKey}
+	case txscript.IsPayToTaproot(pkScript):
+		// key path spend with SigHashDefault: a 64-byte Schnorr signature
+		in.Witness = wire.TxWitness{make([]byte, 64)}
+	default:
+		return fmt.Errorf("unsupported pk script %x", pkScript)
 	}
 
-	return clonedTx2.CalculateTxSize(feePerByte), nil
+	return nil
+}
+
+// NewTxBuilderFromTx wraps a transaction built by another TxBuilder (and serialized),
+// with the inputs in the order of tx.TxIn. It is used by the signer to sign the transaction.
+func NewTxBuilderFromTx(chainParams *chaincfg.Params, tx *wire.MsgTx, inputs []TxInput) (*TxBuilder, error) {
+	if len(inputs) != len(tx.TxIn) {
+		return nil, fmt.Errorf("%d inputs for %d transaction inputs", len(inputs), len(tx.TxIn))
+	}
+
+	for i, input := range inputs {
+		h, err := chainhash.NewHashFromStr(input.Hash)
+		if err != nil {
+			return nil, fmt.Errorf("input %d: %w", i, err)
+		}
+
+		if tx.TxIn[i].PreviousOutPoint != *wire.NewOutPoint(h, input.Sequence) {
+			return nil, fmt.Errorf("input %d does not match the transaction input %s", i, tx.TxIn[i].PreviousOutPoint)
+		}
+	}
+
+	return &TxBuilder{tx: tx, chainParams: chainParams, Inputs: inputs}, nil
+}
+
+// SameUnsignedTx checks that signed is unsigned with only signature scripts and witnesses added.
+func SameUnsignedTx(unsigned, signed *wire.MsgTx) error {
+	if signed.Version != unsigned.Version || signed.LockTime != unsigned.LockTime {
+		return fmt.Errorf("version or lock time changed")
+	}
+
+	if len(signed.TxIn) != len(unsigned.TxIn) || len(signed.TxOut) != len(unsigned.TxOut) {
+		return fmt.Errorf("inputs or outputs changed")
+	}
+
+	for i := range unsigned.TxIn {
+		if signed.TxIn[i].PreviousOutPoint != unsigned.TxIn[i].PreviousOutPoint ||
+			signed.TxIn[i].Sequence != unsigned.TxIn[i].Sequence {
+			return fmt.Errorf("input %d changed", i)
+		}
+	}
+
+	for i := range unsigned.TxOut {
+		if signed.TxOut[i].Value != unsigned.TxOut[i].Value ||
+			!bytes.Equal(signed.TxOut[i].PkScript, unsigned.TxOut[i].PkScript) {
+			return fmt.Errorf("output %d changed", i)
+		}
+	}
+
+	return nil
 }

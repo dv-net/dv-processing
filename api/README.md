@@ -41,7 +41,10 @@
     - [GetTwoFactorAuthDataResponse](#processing-owner-v1-GetTwoFactorAuthDataResponse)
     - [KeyPair](#processing-owner-v1-KeyPair)
     - [KeyPairSequence](#processing-owner-v1-KeyPairSequence)
+    - [PrepareCreateRequest](#processing-owner-v1-PrepareCreateRequest)
+    - [PrepareCreateResponse](#processing-owner-v1-PrepareCreateResponse)
     - [PrivateKeyItem](#processing-owner-v1-PrivateKeyItem)
+    - [SealedMnemonic](#processing-owner-v1-SealedMnemonic)
     - [ValidateTwoFactorTokenRequest](#processing-owner-v1-ValidateTwoFactorTokenRequest)
     - [ValidateTwoFactorTokenResponse](#processing-owner-v1-ValidateTwoFactorTokenResponse)
   
@@ -393,7 +396,9 @@ Service which interacts with client
 | ----- | ---- | ----- | ----------- |
 | client_id | [string](#string) |  |  |
 | external_id | [string](#string) |  | External id of store |
-| mnemonic | [string](#string) |  |  |
+| mnemonic | [string](#string) |  | Deprecated: the mnemonic in the clear. Use owner_id and sealed_mnemonic. |
+| owner_id | [string](#string) |  | Owner id reserved by PrepareCreate for this client and external id. |
+| sealed_mnemonic | [SealedMnemonic](#processing-owner-v1-SealedMnemonic) |  |  |
 
 
 
@@ -409,6 +414,7 @@ Service which interacts with client
 | Field | Type | Label | Description |
 | ----- | ---- | ----- | ----------- |
 | id | [string](#string) |  |  |
+| master_fingerprint | [string](#string) |  | BIP32 master key fingerprint of the dv-signer key (hex, 4 bytes): the client compares it with the one of its mnemonic. |
 
 
 
@@ -633,6 +639,48 @@ Service which interacts with client
 
 
 
+<a name="processing-owner-v1-PrepareCreateRequest"></a>
+
+### PrepareCreateRequest
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| client_id | [string](#string) |  |  |
+| external_id | [string](#string) |  | External id of store |
+
+
+
+
+
+
+<a name="processing-owner-v1-PrepareCreateResponse"></a>
+
+### PrepareCreateResponse
+The client seals the mnemonic for dv-signer (dv-signer pkg/importseal.Seal):
+payload = serialized signer.v1.ImportPayload{mnemonic, passphrase}, recipient =
+import_public_key, import key id = import_key_id, owner ref = owner_id. Before
+sealing it checks import_key_signature (dv-signer pkg/attest ImportKey) with the
+dv-signer identity key it pinned; identity_public_key is for pinning on first use
+only, never for checking.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| owner_id | [string](#string) |  | The id of the new owner, reserved until expires_at for this client and external id. |
+| expires_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| import_key_id | [string](#string) |  |  |
+| import_public_key | [bytes](#bytes) |  | X25519, 32 bytes. |
+| import_key_expires_at | [google.protobuf.Timestamp](#google-protobuf-Timestamp) |  |  |
+| import_key_signature | [bytes](#bytes) |  | Ed25519 signature of the dv-signer identity key over the import key. |
+| identity_public_key | [bytes](#bytes) |  | Ed25519 identity public key of dv-signer, 32 bytes. |
+
+
+
+
+
+
 <a name="processing-owner-v1-PrivateKeyItem"></a>
 
 ### PrivateKeyItem
@@ -644,6 +692,23 @@ Service which interacts with client
 | address | [string](#string) |  |  |
 | public_key | [string](#string) |  |  |
 | private_key | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="processing-owner-v1-SealedMnemonic"></a>
+
+### SealedMnemonic
+A mnemonic sealed for dv-signer (see PrepareCreateResponse); passed to dv-signer as it is.
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| import_key_id | [string](#string) |  |  |
+| encapsulated_key | [bytes](#bytes) |  | HPKE encapsulated key, 32 bytes. |
+| sealed_blob | [bytes](#bytes) |  |  |
 
 
 
@@ -689,6 +754,7 @@ Service which interacts with owner
 
 | Method Name | Request Type | Response Type | Description |
 | ----------- | ------------ | ------------- | ------------|
+| PrepareCreate | [PrepareCreateRequest](#processing-owner-v1-PrepareCreateRequest) | [PrepareCreateResponse](#processing-owner-v1-PrepareCreateResponse) | Reserve an owner id and get the import key of dv-signer: the client seals the mnemonic of the new owner with them and calls Create. |
 | Create | [CreateRequest](#processing-owner-v1-CreateRequest) | [CreateResponse](#processing-owner-v1-CreateResponse) | Create owner of client (creates processing wallet as side effect) |
 | GetSeeds | [GetSeedsRequest](#processing-owner-v1-GetSeedsRequest) | [GetSeedsResponse](#processing-owner-v1-GetSeedsResponse) | Get owner mnemonic phrases |
 | GetPrivateKeys | [GetPrivateKeysRequest](#processing-owner-v1-GetPrivateKeysRequest) | [GetPrivateKeysResponse](#processing-owner-v1-GetPrivateKeysResponse) | Get owner private keys (only hot,processing) |

@@ -1,8 +1,6 @@
 package clients
 
 import (
-	"context"
-	"net"
 	"net/url"
 	"slices"
 )
@@ -25,20 +23,5 @@ func validateCallbackURL(callbackURL string) bool {
 		return false
 	}
 
-	return true
-}
-
-func validateDomain(ctx context.Context, domain string) bool { //nolint:unused
-	dom, err := url.Parse(domain)
-	if err != nil {
-		return false
-	}
-	addrs, err := net.DefaultResolver.LookupHost(ctx, dom.Host)
-	if err != nil {
-		return false
-	}
-	if len(addrs) == 0 {
-		return false
-	}
 	return true
 }

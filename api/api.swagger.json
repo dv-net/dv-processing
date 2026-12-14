@@ -363,6 +363,39 @@
         ]
       }
     },
+    "/processing.owner.v1.OwnerService/PrepareCreate": {
+      "post": {
+        "summary": "Reserve an owner id and get the import key of dv-signer: the client seals the\nmnemonic of the new owner with them and calls Create.",
+        "operationId": "OwnerService_PrepareCreate",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/processing.owner.v1.PrepareCreateResponse"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/google.rpc.Status"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/processing.owner.v1.PrepareCreateRequest"
+            }
+          }
+        ],
+        "tags": [
+          "OwnerService"
+        ]
+      }
+    },
     "/processing.owner.v1.OwnerService/ValidateTwoFactorToken": {
       "post": {
         "summary": "Validate 2fa token",
@@ -1069,7 +1102,15 @@
           "title": "External id of store"
         },
         "mnemonic": {
-          "type": "string"
+          "type": "string",
+          "description": "Deprecated: the mnemonic in the clear. Use owner_id and sealed_mnemonic."
+        },
+        "owner_id": {
+          "type": "string",
+          "description": "Owner id reserved by PrepareCreate for this client and external id."
+        },
+        "sealed_mnemonic": {
+          "$ref": "#/definitions/processing.owner.v1.SealedMnemonic"
         }
       }
     },
@@ -1078,6 +1119,10 @@
       "properties": {
         "id": {
           "type": "string"
+        },
+        "master_fingerprint": {
+          "type": "string",
+          "description": "BIP32 master key fingerprint of the dv-signer key (hex, 4 bytes): the client\ncompares it with the one of its mnemonic."
         }
       }
     },
@@ -1237,6 +1282,54 @@
         }
       }
     },
+    "processing.owner.v1.PrepareCreateRequest": {
+      "type": "object",
+      "properties": {
+        "client_id": {
+          "type": "string"
+        },
+        "external_id": {
+          "type": "string",
+          "title": "External id of store"
+        }
+      }
+    },
+    "processing.owner.v1.PrepareCreateResponse": {
+      "type": "object",
+      "properties": {
+        "owner_id": {
+          "type": "string",
+          "description": "The id of the new owner, reserved until expires_at for this client and external id."
+        },
+        "expires_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "import_key_id": {
+          "type": "string"
+        },
+        "import_public_key": {
+          "type": "string",
+          "format": "byte",
+          "description": "X25519, 32 bytes."
+        },
+        "import_key_expires_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "import_key_signature": {
+          "type": "string",
+          "format": "byte",
+          "description": "Ed25519 signature of the dv-signer identity key over the import key."
+        },
+        "identity_public_key": {
+          "type": "string",
+          "format": "byte",
+          "description": "Ed25519 identity public key of dv-signer, 32 bytes."
+        }
+      },
+      "description": "The client seals the mnemonic for dv-signer (dv-signer pkg/importseal.Seal):\npayload = serialized signer.v1.ImportPayload{mnemonic, passphrase}, recipient =\nimport_public_key, import key id = import_key_id, owner ref = owner_id. Before\nsealing it checks import_key_signature (dv-signer pkg/attest ImportKey) with the\ndv-signer identity key it pinned; identity_public_key is for pinning on first use\nonly, never for checking."
+    },
     "processing.owner.v1.PrivateKeyItem": {
       "type": "object",
       "properties": {
@@ -1250,6 +1343,24 @@
           "type": "string"
         }
       }
+    },
+    "processing.owner.v1.SealedMnemonic": {
+      "type": "object",
+      "properties": {
+        "import_key_id": {
+          "type": "string"
+        },
+        "encapsulated_key": {
+          "type": "string",
+          "format": "byte",
+          "description": "HPKE encapsulated key, 32 bytes."
+        },
+        "sealed_blob": {
+          "type": "string",
+          "format": "byte"
+        }
+      },
+      "description": "A mnemonic sealed for dv-signer (see PrepareCreateResponse); passed to dv-signer as it is."
     },
     "processing.owner.v1.ValidateTwoFactorTokenRequest": {
       "type": "object",

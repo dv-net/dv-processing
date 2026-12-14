@@ -10,6 +10,7 @@ import (
 	v1 "github.com/dv-net/dv-processing/api/processing/common/v1"
 	protoreflect "google.golang.org/protobuf/reflect/protoreflect"
 	protoimpl "google.golang.org/protobuf/runtime/protoimpl"
+	timestamppb "google.golang.org/protobuf/types/known/timestamppb"
 	reflect "reflect"
 	sync "sync"
 	unsafe "unsafe"
@@ -246,19 +247,178 @@ func (x *PrivateKeyItem) GetPrivateKey() string {
 	return ""
 }
 
-type CreateRequest struct {
+type PrepareCreateRequest struct {
 	state    protoimpl.MessageState `protogen:"open.v1"`
 	ClientId string                 `protobuf:"bytes,1,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
 	// External id of store
 	ExternalId    string `protobuf:"bytes,2,opt,name=external_id,json=externalId,proto3" json:"external_id,omitempty"`
-	Mnemonic      string `protobuf:"bytes,3,opt,name=mnemonic,proto3" json:"mnemonic,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
 
+func (x *PrepareCreateRequest) Reset() {
+	*x = PrepareCreateRequest{}
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[4]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PrepareCreateRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PrepareCreateRequest) ProtoMessage() {}
+
+func (x *PrepareCreateRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[4]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PrepareCreateRequest.ProtoReflect.Descriptor instead.
+func (*PrepareCreateRequest) Descriptor() ([]byte, []int) {
+	return file_processing_owner_v1_owner_proto_rawDescGZIP(), []int{4}
+}
+
+func (x *PrepareCreateRequest) GetClientId() string {
+	if x != nil {
+		return x.ClientId
+	}
+	return ""
+}
+
+func (x *PrepareCreateRequest) GetExternalId() string {
+	if x != nil {
+		return x.ExternalId
+	}
+	return ""
+}
+
+// The client seals the mnemonic for dv-signer (dv-signer pkg/importseal.Seal):
+// payload = serialized signer.v1.ImportPayload{mnemonic, passphrase}, recipient =
+// import_public_key, import key id = import_key_id, owner ref = owner_id. Before
+// sealing it checks import_key_signature (dv-signer pkg/attest ImportKey) with the
+// dv-signer identity key it pinned; identity_public_key is for pinning on first use
+// only, never for checking.
+type PrepareCreateResponse struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// The id of the new owner, reserved until expires_at for this client and external id.
+	OwnerId     string                 `protobuf:"bytes,1,opt,name=owner_id,json=ownerId,proto3" json:"owner_id,omitempty"`
+	ExpiresAt   *timestamppb.Timestamp `protobuf:"bytes,2,opt,name=expires_at,json=expiresAt,proto3" json:"expires_at,omitempty"`
+	ImportKeyId string                 `protobuf:"bytes,3,opt,name=import_key_id,json=importKeyId,proto3" json:"import_key_id,omitempty"`
+	// X25519, 32 bytes.
+	ImportPublicKey    []byte                 `protobuf:"bytes,4,opt,name=import_public_key,json=importPublicKey,proto3" json:"import_public_key,omitempty"`
+	ImportKeyExpiresAt *timestamppb.Timestamp `protobuf:"bytes,5,opt,name=import_key_expires_at,json=importKeyExpiresAt,proto3" json:"import_key_expires_at,omitempty"`
+	// Ed25519 signature of the dv-signer identity key over the import key.
+	ImportKeySignature []byte `protobuf:"bytes,6,opt,name=import_key_signature,json=importKeySignature,proto3" json:"import_key_signature,omitempty"`
+	// Ed25519 identity public key of dv-signer, 32 bytes.
+	IdentityPublicKey []byte `protobuf:"bytes,7,opt,name=identity_public_key,json=identityPublicKey,proto3" json:"identity_public_key,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
+}
+
+func (x *PrepareCreateResponse) Reset() {
+	*x = PrepareCreateResponse{}
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PrepareCreateResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PrepareCreateResponse) ProtoMessage() {}
+
+func (x *PrepareCreateResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PrepareCreateResponse.ProtoReflect.Descriptor instead.
+func (*PrepareCreateResponse) Descriptor() ([]byte, []int) {
+	return file_processing_owner_v1_owner_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *PrepareCreateResponse) GetOwnerId() string {
+	if x != nil {
+		return x.OwnerId
+	}
+	return ""
+}
+
+func (x *PrepareCreateResponse) GetExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ExpiresAt
+	}
+	return nil
+}
+
+func (x *PrepareCreateResponse) GetImportKeyId() string {
+	if x != nil {
+		return x.ImportKeyId
+	}
+	return ""
+}
+
+func (x *PrepareCreateResponse) GetImportPublicKey() []byte {
+	if x != nil {
+		return x.ImportPublicKey
+	}
+	return nil
+}
+
+func (x *PrepareCreateResponse) GetImportKeyExpiresAt() *timestamppb.Timestamp {
+	if x != nil {
+		return x.ImportKeyExpiresAt
+	}
+	return nil
+}
+
+func (x *PrepareCreateResponse) GetImportKeySignature() []byte {
+	if x != nil {
+		return x.ImportKeySignature
+	}
+	return nil
+}
+
+func (x *PrepareCreateResponse) GetIdentityPublicKey() []byte {
+	if x != nil {
+		return x.IdentityPublicKey
+	}
+	return nil
+}
+
+type CreateRequest struct {
+	state    protoimpl.MessageState `protogen:"open.v1"`
+	ClientId string                 `protobuf:"bytes,1,opt,name=client_id,json=clientId,proto3" json:"client_id,omitempty"`
+	// External id of store
+	ExternalId string `protobuf:"bytes,2,opt,name=external_id,json=externalId,proto3" json:"external_id,omitempty"`
+	// Deprecated: the mnemonic in the clear. Use owner_id and sealed_mnemonic.
+	Mnemonic string `protobuf:"bytes,3,opt,name=mnemonic,proto3" json:"mnemonic,omitempty"`
+	// Owner id reserved by PrepareCreate for this client and external id.
+	OwnerId        string          `protobuf:"bytes,4,opt,name=owner_id,json=ownerId,proto3" json:"owner_id,omitempty"`
+	SealedMnemonic *SealedMnemonic `protobuf:"bytes,5,opt,name=sealed_mnemonic,json=sealedMnemonic,proto3" json:"sealed_mnemonic,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
 func (x *CreateRequest) Reset() {
 	*x = CreateRequest{}
-	mi := &file_processing_owner_v1_owner_proto_msgTypes[4]
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -270,7 +430,7 @@ func (x *CreateRequest) String() string {
 func (*CreateRequest) ProtoMessage() {}
 
 func (x *CreateRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_processing_owner_v1_owner_proto_msgTypes[4]
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -283,7 +443,7 @@ func (x *CreateRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateRequest.ProtoReflect.Descriptor instead.
 func (*CreateRequest) Descriptor() ([]byte, []int) {
-	return file_processing_owner_v1_owner_proto_rawDescGZIP(), []int{4}
+	return file_processing_owner_v1_owner_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *CreateRequest) GetClientId() string {
@@ -307,16 +467,95 @@ func (x *CreateRequest) GetMnemonic() string {
 	return ""
 }
 
+func (x *CreateRequest) GetOwnerId() string {
+	if x != nil {
+		return x.OwnerId
+	}
+	return ""
+}
+
+func (x *CreateRequest) GetSealedMnemonic() *SealedMnemonic {
+	if x != nil {
+		return x.SealedMnemonic
+	}
+	return nil
+}
+
+// A mnemonic sealed for dv-signer (see PrepareCreateResponse); passed to dv-signer as it is.
+type SealedMnemonic struct {
+	state       protoimpl.MessageState `protogen:"open.v1"`
+	ImportKeyId string                 `protobuf:"bytes,1,opt,name=import_key_id,json=importKeyId,proto3" json:"import_key_id,omitempty"`
+	// HPKE encapsulated key, 32 bytes.
+	EncapsulatedKey []byte `protobuf:"bytes,2,opt,name=encapsulated_key,json=encapsulatedKey,proto3" json:"encapsulated_key,omitempty"`
+	SealedBlob      []byte `protobuf:"bytes,3,opt,name=sealed_blob,json=sealedBlob,proto3" json:"sealed_blob,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *SealedMnemonic) Reset() {
+	*x = SealedMnemonic{}
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[7]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SealedMnemonic) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SealedMnemonic) ProtoMessage() {}
+
+func (x *SealedMnemonic) ProtoReflect() protoreflect.Message {
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[7]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SealedMnemonic.ProtoReflect.Descriptor instead.
+func (*SealedMnemonic) Descriptor() ([]byte, []int) {
+	return file_processing_owner_v1_owner_proto_rawDescGZIP(), []int{7}
+}
+
+func (x *SealedMnemonic) GetImportKeyId() string {
+	if x != nil {
+		return x.ImportKeyId
+	}
+	return ""
+}
+
+func (x *SealedMnemonic) GetEncapsulatedKey() []byte {
+	if x != nil {
+		return x.EncapsulatedKey
+	}
+	return nil
+}
+
+func (x *SealedMnemonic) GetSealedBlob() []byte {
+	if x != nil {
+		return x.SealedBlob
+	}
+	return nil
+}
+
 type CreateResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Id            string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state protoimpl.MessageState `protogen:"open.v1"`
+	Id    string                 `protobuf:"bytes,1,opt,name=id,proto3" json:"id,omitempty"`
+	// BIP32 master key fingerprint of the dv-signer key (hex, 4 bytes): the client
+	// compares it with the one of its mnemonic.
+	MasterFingerprint string `protobuf:"bytes,2,opt,name=master_fingerprint,json=masterFingerprint,proto3" json:"master_fingerprint,omitempty"`
+	unknownFields     protoimpl.UnknownFields
+	sizeCache         protoimpl.SizeCache
 }
 
 func (x *CreateResponse) Reset() {
 	*x = CreateResponse{}
-	mi := &file_processing_owner_v1_owner_proto_msgTypes[5]
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[8]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -328,7 +567,7 @@ func (x *CreateResponse) String() string {
 func (*CreateResponse) ProtoMessage() {}
 
 func (x *CreateResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_processing_owner_v1_owner_proto_msgTypes[5]
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[8]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -341,12 +580,19 @@ func (x *CreateResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateResponse.ProtoReflect.Descriptor instead.
 func (*CreateResponse) Descriptor() ([]byte, []int) {
-	return file_processing_owner_v1_owner_proto_rawDescGZIP(), []int{5}
+	return file_processing_owner_v1_owner_proto_rawDescGZIP(), []int{8}
 }
 
 func (x *CreateResponse) GetId() string {
 	if x != nil {
 		return x.Id
+	}
+	return ""
+}
+
+func (x *CreateResponse) GetMasterFingerprint() string {
+	if x != nil {
+		return x.MasterFingerprint
 	}
 	return ""
 }
@@ -361,7 +607,7 @@ type GetSeedsRequest struct {
 
 func (x *GetSeedsRequest) Reset() {
 	*x = GetSeedsRequest{}
-	mi := &file_processing_owner_v1_owner_proto_msgTypes[6]
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[9]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -373,7 +619,7 @@ func (x *GetSeedsRequest) String() string {
 func (*GetSeedsRequest) ProtoMessage() {}
 
 func (x *GetSeedsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_processing_owner_v1_owner_proto_msgTypes[6]
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[9]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -386,7 +632,7 @@ func (x *GetSeedsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSeedsRequest.ProtoReflect.Descriptor instead.
 func (*GetSeedsRequest) Descriptor() ([]byte, []int) {
-	return file_processing_owner_v1_owner_proto_rawDescGZIP(), []int{6}
+	return file_processing_owner_v1_owner_proto_rawDescGZIP(), []int{9}
 }
 
 func (x *GetSeedsRequest) GetOwnerId() string {
@@ -413,7 +659,7 @@ type GetSeedsResponse struct {
 
 func (x *GetSeedsResponse) Reset() {
 	*x = GetSeedsResponse{}
-	mi := &file_processing_owner_v1_owner_proto_msgTypes[7]
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -425,7 +671,7 @@ func (x *GetSeedsResponse) String() string {
 func (*GetSeedsResponse) ProtoMessage() {}
 
 func (x *GetSeedsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_processing_owner_v1_owner_proto_msgTypes[7]
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -438,7 +684,7 @@ func (x *GetSeedsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetSeedsResponse.ProtoReflect.Descriptor instead.
 func (*GetSeedsResponse) Descriptor() ([]byte, []int) {
-	return file_processing_owner_v1_owner_proto_rawDescGZIP(), []int{7}
+	return file_processing_owner_v1_owner_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *GetSeedsResponse) GetMnemonic() string {
@@ -465,7 +711,7 @@ type GetPrivateKeysRequest struct {
 
 func (x *GetPrivateKeysRequest) Reset() {
 	*x = GetPrivateKeysRequest{}
-	mi := &file_processing_owner_v1_owner_proto_msgTypes[8]
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -477,7 +723,7 @@ func (x *GetPrivateKeysRequest) String() string {
 func (*GetPrivateKeysRequest) ProtoMessage() {}
 
 func (x *GetPrivateKeysRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_processing_owner_v1_owner_proto_msgTypes[8]
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -490,7 +736,7 @@ func (x *GetPrivateKeysRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPrivateKeysRequest.ProtoReflect.Descriptor instead.
 func (*GetPrivateKeysRequest) Descriptor() ([]byte, []int) {
-	return file_processing_owner_v1_owner_proto_rawDescGZIP(), []int{8}
+	return file_processing_owner_v1_owner_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *GetPrivateKeysRequest) GetOwnerId() string {
@@ -516,7 +762,7 @@ type GetPrivateKeysResponse struct {
 
 func (x *GetPrivateKeysResponse) Reset() {
 	*x = GetPrivateKeysResponse{}
-	mi := &file_processing_owner_v1_owner_proto_msgTypes[9]
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -528,7 +774,7 @@ func (x *GetPrivateKeysResponse) String() string {
 func (*GetPrivateKeysResponse) ProtoMessage() {}
 
 func (x *GetPrivateKeysResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_processing_owner_v1_owner_proto_msgTypes[9]
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -541,7 +787,7 @@ func (x *GetPrivateKeysResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetPrivateKeysResponse.ProtoReflect.Descriptor instead.
 func (*GetPrivateKeysResponse) Descriptor() ([]byte, []int) {
-	return file_processing_owner_v1_owner_proto_rawDescGZIP(), []int{9}
+	return file_processing_owner_v1_owner_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *GetPrivateKeysResponse) GetKeys() map[string]*KeyPairSequence {
@@ -560,7 +806,7 @@ type KeyPairSequence struct {
 
 func (x *KeyPairSequence) Reset() {
 	*x = KeyPairSequence{}
-	mi := &file_processing_owner_v1_owner_proto_msgTypes[10]
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -572,7 +818,7 @@ func (x *KeyPairSequence) String() string {
 func (*KeyPairSequence) ProtoMessage() {}
 
 func (x *KeyPairSequence) ProtoReflect() protoreflect.Message {
-	mi := &file_processing_owner_v1_owner_proto_msgTypes[10]
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -585,7 +831,7 @@ func (x *KeyPairSequence) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KeyPairSequence.ProtoReflect.Descriptor instead.
 func (*KeyPairSequence) Descriptor() ([]byte, []int) {
-	return file_processing_owner_v1_owner_proto_rawDescGZIP(), []int{10}
+	return file_processing_owner_v1_owner_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *KeyPairSequence) GetPairs() []*KeyPair {
@@ -607,7 +853,7 @@ type KeyPair struct {
 
 func (x *KeyPair) Reset() {
 	*x = KeyPair{}
-	mi := &file_processing_owner_v1_owner_proto_msgTypes[11]
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -619,7 +865,7 @@ func (x *KeyPair) String() string {
 func (*KeyPair) ProtoMessage() {}
 
 func (x *KeyPair) ProtoReflect() protoreflect.Message {
-	mi := &file_processing_owner_v1_owner_proto_msgTypes[11]
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -632,7 +878,7 @@ func (x *KeyPair) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use KeyPair.ProtoReflect.Descriptor instead.
 func (*KeyPair) Descriptor() ([]byte, []int) {
-	return file_processing_owner_v1_owner_proto_rawDescGZIP(), []int{11}
+	return file_processing_owner_v1_owner_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *KeyPair) GetPublicKey() string {
@@ -673,7 +919,7 @@ type ConfirmTwoFactorAuthRequest struct {
 
 func (x *ConfirmTwoFactorAuthRequest) Reset() {
 	*x = ConfirmTwoFactorAuthRequest{}
-	mi := &file_processing_owner_v1_owner_proto_msgTypes[12]
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -685,7 +931,7 @@ func (x *ConfirmTwoFactorAuthRequest) String() string {
 func (*ConfirmTwoFactorAuthRequest) ProtoMessage() {}
 
 func (x *ConfirmTwoFactorAuthRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_processing_owner_v1_owner_proto_msgTypes[12]
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -698,7 +944,7 @@ func (x *ConfirmTwoFactorAuthRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfirmTwoFactorAuthRequest.ProtoReflect.Descriptor instead.
 func (*ConfirmTwoFactorAuthRequest) Descriptor() ([]byte, []int) {
-	return file_processing_owner_v1_owner_proto_rawDescGZIP(), []int{12}
+	return file_processing_owner_v1_owner_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *ConfirmTwoFactorAuthRequest) GetOwnerId() string {
@@ -723,7 +969,7 @@ type ConfirmTwoFactorAuthResponse struct {
 
 func (x *ConfirmTwoFactorAuthResponse) Reset() {
 	*x = ConfirmTwoFactorAuthResponse{}
-	mi := &file_processing_owner_v1_owner_proto_msgTypes[13]
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -735,7 +981,7 @@ func (x *ConfirmTwoFactorAuthResponse) String() string {
 func (*ConfirmTwoFactorAuthResponse) ProtoMessage() {}
 
 func (x *ConfirmTwoFactorAuthResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_processing_owner_v1_owner_proto_msgTypes[13]
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -748,7 +994,7 @@ func (x *ConfirmTwoFactorAuthResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ConfirmTwoFactorAuthResponse.ProtoReflect.Descriptor instead.
 func (*ConfirmTwoFactorAuthResponse) Descriptor() ([]byte, []int) {
-	return file_processing_owner_v1_owner_proto_rawDescGZIP(), []int{13}
+	return file_processing_owner_v1_owner_proto_rawDescGZIP(), []int{16}
 }
 
 type DisableTwoFactorAuthRequest struct {
@@ -761,7 +1007,7 @@ type DisableTwoFactorAuthRequest struct {
 
 func (x *DisableTwoFactorAuthRequest) Reset() {
 	*x = DisableTwoFactorAuthRequest{}
-	mi := &file_processing_owner_v1_owner_proto_msgTypes[14]
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -773,7 +1019,7 @@ func (x *DisableTwoFactorAuthRequest) String() string {
 func (*DisableTwoFactorAuthRequest) ProtoMessage() {}
 
 func (x *DisableTwoFactorAuthRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_processing_owner_v1_owner_proto_msgTypes[14]
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -786,7 +1032,7 @@ func (x *DisableTwoFactorAuthRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DisableTwoFactorAuthRequest.ProtoReflect.Descriptor instead.
 func (*DisableTwoFactorAuthRequest) Descriptor() ([]byte, []int) {
-	return file_processing_owner_v1_owner_proto_rawDescGZIP(), []int{14}
+	return file_processing_owner_v1_owner_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *DisableTwoFactorAuthRequest) GetOwnerId() string {
@@ -811,7 +1057,7 @@ type DisableTwoFactorAuthResponse struct {
 
 func (x *DisableTwoFactorAuthResponse) Reset() {
 	*x = DisableTwoFactorAuthResponse{}
-	mi := &file_processing_owner_v1_owner_proto_msgTypes[15]
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -823,7 +1069,7 @@ func (x *DisableTwoFactorAuthResponse) String() string {
 func (*DisableTwoFactorAuthResponse) ProtoMessage() {}
 
 func (x *DisableTwoFactorAuthResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_processing_owner_v1_owner_proto_msgTypes[15]
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -836,7 +1082,7 @@ func (x *DisableTwoFactorAuthResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DisableTwoFactorAuthResponse.ProtoReflect.Descriptor instead.
 func (*DisableTwoFactorAuthResponse) Descriptor() ([]byte, []int) {
-	return file_processing_owner_v1_owner_proto_rawDescGZIP(), []int{15}
+	return file_processing_owner_v1_owner_proto_rawDescGZIP(), []int{18}
 }
 
 type GetTwoFactorAuthDataRequest struct {
@@ -848,7 +1094,7 @@ type GetTwoFactorAuthDataRequest struct {
 
 func (x *GetTwoFactorAuthDataRequest) Reset() {
 	*x = GetTwoFactorAuthDataRequest{}
-	mi := &file_processing_owner_v1_owner_proto_msgTypes[16]
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -860,7 +1106,7 @@ func (x *GetTwoFactorAuthDataRequest) String() string {
 func (*GetTwoFactorAuthDataRequest) ProtoMessage() {}
 
 func (x *GetTwoFactorAuthDataRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_processing_owner_v1_owner_proto_msgTypes[16]
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -873,7 +1119,7 @@ func (x *GetTwoFactorAuthDataRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTwoFactorAuthDataRequest.ProtoReflect.Descriptor instead.
 func (*GetTwoFactorAuthDataRequest) Descriptor() ([]byte, []int) {
-	return file_processing_owner_v1_owner_proto_rawDescGZIP(), []int{16}
+	return file_processing_owner_v1_owner_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *GetTwoFactorAuthDataRequest) GetOwnerId() string {
@@ -893,7 +1139,7 @@ type GetTwoFactorAuthDataResponse struct {
 
 func (x *GetTwoFactorAuthDataResponse) Reset() {
 	*x = GetTwoFactorAuthDataResponse{}
-	mi := &file_processing_owner_v1_owner_proto_msgTypes[17]
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -905,7 +1151,7 @@ func (x *GetTwoFactorAuthDataResponse) String() string {
 func (*GetTwoFactorAuthDataResponse) ProtoMessage() {}
 
 func (x *GetTwoFactorAuthDataResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_processing_owner_v1_owner_proto_msgTypes[17]
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -918,7 +1164,7 @@ func (x *GetTwoFactorAuthDataResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetTwoFactorAuthDataResponse.ProtoReflect.Descriptor instead.
 func (*GetTwoFactorAuthDataResponse) Descriptor() ([]byte, []int) {
-	return file_processing_owner_v1_owner_proto_rawDescGZIP(), []int{17}
+	return file_processing_owner_v1_owner_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *GetTwoFactorAuthDataResponse) GetSecret() string {
@@ -945,7 +1191,7 @@ type ValidateTwoFactorTokenRequest struct {
 
 func (x *ValidateTwoFactorTokenRequest) Reset() {
 	*x = ValidateTwoFactorTokenRequest{}
-	mi := &file_processing_owner_v1_owner_proto_msgTypes[18]
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -957,7 +1203,7 @@ func (x *ValidateTwoFactorTokenRequest) String() string {
 func (*ValidateTwoFactorTokenRequest) ProtoMessage() {}
 
 func (x *ValidateTwoFactorTokenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_processing_owner_v1_owner_proto_msgTypes[18]
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -970,7 +1216,7 @@ func (x *ValidateTwoFactorTokenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ValidateTwoFactorTokenRequest.ProtoReflect.Descriptor instead.
 func (*ValidateTwoFactorTokenRequest) Descriptor() ([]byte, []int) {
-	return file_processing_owner_v1_owner_proto_rawDescGZIP(), []int{18}
+	return file_processing_owner_v1_owner_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *ValidateTwoFactorTokenRequest) GetOwnerId() string {
@@ -995,7 +1241,7 @@ type ValidateTwoFactorTokenResponse struct {
 
 func (x *ValidateTwoFactorTokenResponse) Reset() {
 	*x = ValidateTwoFactorTokenResponse{}
-	mi := &file_processing_owner_v1_owner_proto_msgTypes[19]
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1007,7 +1253,7 @@ func (x *ValidateTwoFactorTokenResponse) String() string {
 func (*ValidateTwoFactorTokenResponse) ProtoMessage() {}
 
 func (x *ValidateTwoFactorTokenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_processing_owner_v1_owner_proto_msgTypes[19]
+	mi := &file_processing_owner_v1_owner_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1020,14 +1266,14 @@ func (x *ValidateTwoFactorTokenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ValidateTwoFactorTokenResponse.ProtoReflect.Descriptor instead.
 func (*ValidateTwoFactorTokenResponse) Descriptor() ([]byte, []int) {
-	return file_processing_owner_v1_owner_proto_rawDescGZIP(), []int{19}
+	return file_processing_owner_v1_owner_proto_rawDescGZIP(), []int{22}
 }
 
 var File_processing_owner_v1_owner_proto protoreflect.FileDescriptor
 
 const file_processing_owner_v1_owner_proto_rawDesc = "" +
 	"\n" +
-	"\x1fprocessing/owner/v1/owner.proto\x12\x13processing.owner.v1\x1a!processing/common/v1/common.proto\"\xad\x01\n" +
+	"\x1fprocessing/owner/v1/owner.proto\x12\x13processing.owner.v1\x1a\x1fgoogle/protobuf/timestamp.proto\x1a!processing/common/v1/common.proto\"\xad\x01\n" +
 	"\x17GetHotWalletKeysRequest\x12\x19\n" +
 	"\bowner_id\x18\x01 \x01(\tR\aownerId\x12\x10\n" +
 	"\x03otp\x18\x02 \x01(\tR\x03otp\x12)\n" +
@@ -1043,14 +1289,35 @@ const file_processing_owner_v1_owner_proto_rawDesc = "" +
 	"\n" +
 	"public_key\x18\x02 \x01(\tR\tpublicKey\x12\x1f\n" +
 	"\vprivate_key\x18\x03 \x01(\tR\n" +
-	"privateKey\"i\n" +
+	"privateKey\"T\n" +
+	"\x14PrepareCreateRequest\x12\x1b\n" +
+	"\tclient_id\x18\x01 \x01(\tR\bclientId\x12\x1f\n" +
+	"\vexternal_id\x18\x02 \x01(\tR\n" +
+	"externalId\"\xee\x02\n" +
+	"\x15PrepareCreateResponse\x12\x19\n" +
+	"\bowner_id\x18\x01 \x01(\tR\aownerId\x129\n" +
+	"\n" +
+	"expires_at\x18\x02 \x01(\v2\x1a.google.protobuf.TimestampR\texpiresAt\x12\"\n" +
+	"\rimport_key_id\x18\x03 \x01(\tR\vimportKeyId\x12*\n" +
+	"\x11import_public_key\x18\x04 \x01(\fR\x0fimportPublicKey\x12M\n" +
+	"\x15import_key_expires_at\x18\x05 \x01(\v2\x1a.google.protobuf.TimestampR\x12importKeyExpiresAt\x120\n" +
+	"\x14import_key_signature\x18\x06 \x01(\fR\x12importKeySignature\x12.\n" +
+	"\x13identity_public_key\x18\a \x01(\fR\x11identityPublicKey\"\xd2\x01\n" +
 	"\rCreateRequest\x12\x1b\n" +
 	"\tclient_id\x18\x01 \x01(\tR\bclientId\x12\x1f\n" +
 	"\vexternal_id\x18\x02 \x01(\tR\n" +
 	"externalId\x12\x1a\n" +
-	"\bmnemonic\x18\x03 \x01(\tR\bmnemonic\" \n" +
+	"\bmnemonic\x18\x03 \x01(\tR\bmnemonic\x12\x19\n" +
+	"\bowner_id\x18\x04 \x01(\tR\aownerId\x12L\n" +
+	"\x0fsealed_mnemonic\x18\x05 \x01(\v2#.processing.owner.v1.SealedMnemonicR\x0esealedMnemonic\"\x80\x01\n" +
+	"\x0eSealedMnemonic\x12\"\n" +
+	"\rimport_key_id\x18\x01 \x01(\tR\vimportKeyId\x12)\n" +
+	"\x10encapsulated_key\x18\x02 \x01(\fR\x0fencapsulatedKey\x12\x1f\n" +
+	"\vsealed_blob\x18\x03 \x01(\fR\n" +
+	"sealedBlob\"O\n" +
 	"\x0eCreateResponse\x12\x0e\n" +
-	"\x02id\x18\x01 \x01(\tR\x02id\"@\n" +
+	"\x02id\x18\x01 \x01(\tR\x02id\x12-\n" +
+	"\x12master_fingerprint\x18\x02 \x01(\tR\x11masterFingerprint\"@\n" +
 	"\x0fGetSeedsRequest\x12\x19\n" +
 	"\bowner_id\x18\x01 \x01(\tR\aownerId\x12\x12\n" +
 	"\x04totp\x18\x02 \x01(\tR\x04totp\"O\n" +
@@ -1092,8 +1359,9 @@ const file_processing_owner_v1_owner_proto_rawDesc = "" +
 	"\x1dValidateTwoFactorTokenRequest\x12\x19\n" +
 	"\bowner_id\x18\x01 \x01(\tR\aownerId\x12\x12\n" +
 	"\x04totp\x18\x02 \x01(\tR\x04totp\" \n" +
-	"\x1eValidateTwoFactorTokenResponse2\x91\a\n" +
-	"\fOwnerService\x12Q\n" +
+	"\x1eValidateTwoFactorTokenResponse2\xf9\a\n" +
+	"\fOwnerService\x12f\n" +
+	"\rPrepareCreate\x12).processing.owner.v1.PrepareCreateRequest\x1a*.processing.owner.v1.PrepareCreateResponse\x12Q\n" +
 	"\x06Create\x12\".processing.owner.v1.CreateRequest\x1a#.processing.owner.v1.CreateResponse\x12W\n" +
 	"\bGetSeeds\x12$.processing.owner.v1.GetSeedsRequest\x1a%.processing.owner.v1.GetSeedsResponse\x12i\n" +
 	"\x0eGetPrivateKeys\x12*.processing.owner.v1.GetPrivateKeysRequest\x1a+.processing.owner.v1.GetPrivateKeysResponse\x12o\n" +
@@ -1117,59 +1385,68 @@ func file_processing_owner_v1_owner_proto_rawDescGZIP() []byte {
 	return file_processing_owner_v1_owner_proto_rawDescData
 }
 
-var file_processing_owner_v1_owner_proto_msgTypes = make([]protoimpl.MessageInfo, 21)
+var file_processing_owner_v1_owner_proto_msgTypes = make([]protoimpl.MessageInfo, 24)
 var file_processing_owner_v1_owner_proto_goTypes = []any{
 	(*GetHotWalletKeysRequest)(nil),        // 0: processing.owner.v1.GetHotWalletKeysRequest
 	(*GetHotWalletKeysResponse)(nil),       // 1: processing.owner.v1.GetHotWalletKeysResponse
 	(*GetHotWalletKeysItem)(nil),           // 2: processing.owner.v1.GetHotWalletKeysItem
 	(*PrivateKeyItem)(nil),                 // 3: processing.owner.v1.PrivateKeyItem
-	(*CreateRequest)(nil),                  // 4: processing.owner.v1.CreateRequest
-	(*CreateResponse)(nil),                 // 5: processing.owner.v1.CreateResponse
-	(*GetSeedsRequest)(nil),                // 6: processing.owner.v1.GetSeedsRequest
-	(*GetSeedsResponse)(nil),               // 7: processing.owner.v1.GetSeedsResponse
-	(*GetPrivateKeysRequest)(nil),          // 8: processing.owner.v1.GetPrivateKeysRequest
-	(*GetPrivateKeysResponse)(nil),         // 9: processing.owner.v1.GetPrivateKeysResponse
-	(*KeyPairSequence)(nil),                // 10: processing.owner.v1.KeyPairSequence
-	(*KeyPair)(nil),                        // 11: processing.owner.v1.KeyPair
-	(*ConfirmTwoFactorAuthRequest)(nil),    // 12: processing.owner.v1.ConfirmTwoFactorAuthRequest
-	(*ConfirmTwoFactorAuthResponse)(nil),   // 13: processing.owner.v1.ConfirmTwoFactorAuthResponse
-	(*DisableTwoFactorAuthRequest)(nil),    // 14: processing.owner.v1.DisableTwoFactorAuthRequest
-	(*DisableTwoFactorAuthResponse)(nil),   // 15: processing.owner.v1.DisableTwoFactorAuthResponse
-	(*GetTwoFactorAuthDataRequest)(nil),    // 16: processing.owner.v1.GetTwoFactorAuthDataRequest
-	(*GetTwoFactorAuthDataResponse)(nil),   // 17: processing.owner.v1.GetTwoFactorAuthDataResponse
-	(*ValidateTwoFactorTokenRequest)(nil),  // 18: processing.owner.v1.ValidateTwoFactorTokenRequest
-	(*ValidateTwoFactorTokenResponse)(nil), // 19: processing.owner.v1.ValidateTwoFactorTokenResponse
-	nil,                                    // 20: processing.owner.v1.GetPrivateKeysResponse.KeysEntry
-	(v1.Blockchain)(0),                     // 21: processing.common.v1.Blockchain
+	(*PrepareCreateRequest)(nil),           // 4: processing.owner.v1.PrepareCreateRequest
+	(*PrepareCreateResponse)(nil),          // 5: processing.owner.v1.PrepareCreateResponse
+	(*CreateRequest)(nil),                  // 6: processing.owner.v1.CreateRequest
+	(*SealedMnemonic)(nil),                 // 7: processing.owner.v1.SealedMnemonic
+	(*CreateResponse)(nil),                 // 8: processing.owner.v1.CreateResponse
+	(*GetSeedsRequest)(nil),                // 9: processing.owner.v1.GetSeedsRequest
+	(*GetSeedsResponse)(nil),               // 10: processing.owner.v1.GetSeedsResponse
+	(*GetPrivateKeysRequest)(nil),          // 11: processing.owner.v1.GetPrivateKeysRequest
+	(*GetPrivateKeysResponse)(nil),         // 12: processing.owner.v1.GetPrivateKeysResponse
+	(*KeyPairSequence)(nil),                // 13: processing.owner.v1.KeyPairSequence
+	(*KeyPair)(nil),                        // 14: processing.owner.v1.KeyPair
+	(*ConfirmTwoFactorAuthRequest)(nil),    // 15: processing.owner.v1.ConfirmTwoFactorAuthRequest
+	(*ConfirmTwoFactorAuthResponse)(nil),   // 16: processing.owner.v1.ConfirmTwoFactorAuthResponse
+	(*DisableTwoFactorAuthRequest)(nil),    // 17: processing.owner.v1.DisableTwoFactorAuthRequest
+	(*DisableTwoFactorAuthResponse)(nil),   // 18: processing.owner.v1.DisableTwoFactorAuthResponse
+	(*GetTwoFactorAuthDataRequest)(nil),    // 19: processing.owner.v1.GetTwoFactorAuthDataRequest
+	(*GetTwoFactorAuthDataResponse)(nil),   // 20: processing.owner.v1.GetTwoFactorAuthDataResponse
+	(*ValidateTwoFactorTokenRequest)(nil),  // 21: processing.owner.v1.ValidateTwoFactorTokenRequest
+	(*ValidateTwoFactorTokenResponse)(nil), // 22: processing.owner.v1.ValidateTwoFactorTokenResponse
+	nil,                                    // 23: processing.owner.v1.GetPrivateKeysResponse.KeysEntry
+	(v1.Blockchain)(0),                     // 24: processing.common.v1.Blockchain
+	(*timestamppb.Timestamp)(nil),          // 25: google.protobuf.Timestamp
 }
 var file_processing_owner_v1_owner_proto_depIdxs = []int32{
 	2,  // 0: processing.owner.v1.GetHotWalletKeysResponse.entries:type_name -> processing.owner.v1.GetHotWalletKeysItem
-	21, // 1: processing.owner.v1.GetHotWalletKeysItem.name:type_name -> processing.common.v1.Blockchain
+	24, // 1: processing.owner.v1.GetHotWalletKeysItem.name:type_name -> processing.common.v1.Blockchain
 	3,  // 2: processing.owner.v1.GetHotWalletKeysItem.items:type_name -> processing.owner.v1.PrivateKeyItem
-	20, // 3: processing.owner.v1.GetPrivateKeysResponse.keys:type_name -> processing.owner.v1.GetPrivateKeysResponse.KeysEntry
-	11, // 4: processing.owner.v1.KeyPairSequence.pairs:type_name -> processing.owner.v1.KeyPair
-	10, // 5: processing.owner.v1.GetPrivateKeysResponse.KeysEntry.value:type_name -> processing.owner.v1.KeyPairSequence
-	4,  // 6: processing.owner.v1.OwnerService.Create:input_type -> processing.owner.v1.CreateRequest
-	6,  // 7: processing.owner.v1.OwnerService.GetSeeds:input_type -> processing.owner.v1.GetSeedsRequest
-	8,  // 8: processing.owner.v1.OwnerService.GetPrivateKeys:input_type -> processing.owner.v1.GetPrivateKeysRequest
-	0,  // 9: processing.owner.v1.OwnerService.GetHotWalletKeys:input_type -> processing.owner.v1.GetHotWalletKeysRequest
-	12, // 10: processing.owner.v1.OwnerService.ConfirmTwoFactorAuth:input_type -> processing.owner.v1.ConfirmTwoFactorAuthRequest
-	14, // 11: processing.owner.v1.OwnerService.DisableTwoFactorAuth:input_type -> processing.owner.v1.DisableTwoFactorAuthRequest
-	16, // 12: processing.owner.v1.OwnerService.GetTwoFactorAuthData:input_type -> processing.owner.v1.GetTwoFactorAuthDataRequest
-	18, // 13: processing.owner.v1.OwnerService.ValidateTwoFactorToken:input_type -> processing.owner.v1.ValidateTwoFactorTokenRequest
-	5,  // 14: processing.owner.v1.OwnerService.Create:output_type -> processing.owner.v1.CreateResponse
-	7,  // 15: processing.owner.v1.OwnerService.GetSeeds:output_type -> processing.owner.v1.GetSeedsResponse
-	9,  // 16: processing.owner.v1.OwnerService.GetPrivateKeys:output_type -> processing.owner.v1.GetPrivateKeysResponse
-	1,  // 17: processing.owner.v1.OwnerService.GetHotWalletKeys:output_type -> processing.owner.v1.GetHotWalletKeysResponse
-	13, // 18: processing.owner.v1.OwnerService.ConfirmTwoFactorAuth:output_type -> processing.owner.v1.ConfirmTwoFactorAuthResponse
-	15, // 19: processing.owner.v1.OwnerService.DisableTwoFactorAuth:output_type -> processing.owner.v1.DisableTwoFactorAuthResponse
-	17, // 20: processing.owner.v1.OwnerService.GetTwoFactorAuthData:output_type -> processing.owner.v1.GetTwoFactorAuthDataResponse
-	19, // 21: processing.owner.v1.OwnerService.ValidateTwoFactorToken:output_type -> processing.owner.v1.ValidateTwoFactorTokenResponse
-	14, // [14:22] is the sub-list for method output_type
-	6,  // [6:14] is the sub-list for method input_type
-	6,  // [6:6] is the sub-list for extension type_name
-	6,  // [6:6] is the sub-list for extension extendee
-	0,  // [0:6] is the sub-list for field type_name
+	25, // 3: processing.owner.v1.PrepareCreateResponse.expires_at:type_name -> google.protobuf.Timestamp
+	25, // 4: processing.owner.v1.PrepareCreateResponse.import_key_expires_at:type_name -> google.protobuf.Timestamp
+	7,  // 5: processing.owner.v1.CreateRequest.sealed_mnemonic:type_name -> processing.owner.v1.SealedMnemonic
+	23, // 6: processing.owner.v1.GetPrivateKeysResponse.keys:type_name -> processing.owner.v1.GetPrivateKeysResponse.KeysEntry
+	14, // 7: processing.owner.v1.KeyPairSequence.pairs:type_name -> processing.owner.v1.KeyPair
+	13, // 8: processing.owner.v1.GetPrivateKeysResponse.KeysEntry.value:type_name -> processing.owner.v1.KeyPairSequence
+	4,  // 9: processing.owner.v1.OwnerService.PrepareCreate:input_type -> processing.owner.v1.PrepareCreateRequest
+	6,  // 10: processing.owner.v1.OwnerService.Create:input_type -> processing.owner.v1.CreateRequest
+	9,  // 11: processing.owner.v1.OwnerService.GetSeeds:input_type -> processing.owner.v1.GetSeedsRequest
+	11, // 12: processing.owner.v1.OwnerService.GetPrivateKeys:input_type -> processing.owner.v1.GetPrivateKeysRequest
+	0,  // 13: processing.owner.v1.OwnerService.GetHotWalletKeys:input_type -> processing.owner.v1.GetHotWalletKeysRequest
+	15, // 14: processing.owner.v1.OwnerService.ConfirmTwoFactorAuth:input_type -> processing.owner.v1.ConfirmTwoFactorAuthRequest
+	17, // 15: processing.owner.v1.OwnerService.DisableTwoFactorAuth:input_type -> processing.owner.v1.DisableTwoFactorAuthRequest
+	19, // 16: processing.owner.v1.OwnerService.GetTwoFactorAuthData:input_type -> processing.owner.v1.GetTwoFactorAuthDataRequest
+	21, // 17: processing.owner.v1.OwnerService.ValidateTwoFactorToken:input_type -> processing.owner.v1.ValidateTwoFactorTokenRequest
+	5,  // 18: processing.owner.v1.OwnerService.PrepareCreate:output_type -> processing.owner.v1.PrepareCreateResponse
+	8,  // 19: processing.owner.v1.OwnerService.Create:output_type -> processing.owner.v1.CreateResponse
+	10, // 20: processing.owner.v1.OwnerService.GetSeeds:output_type -> processing.owner.v1.GetSeedsResponse
+	12, // 21: processing.owner.v1.OwnerService.GetPrivateKeys:output_type -> processing.owner.v1.GetPrivateKeysResponse
+	1,  // 22: processing.owner.v1.OwnerService.GetHotWalletKeys:output_type -> processing.owner.v1.GetHotWalletKeysResponse
+	16, // 23: processing.owner.v1.OwnerService.ConfirmTwoFactorAuth:output_type -> processing.owner.v1.ConfirmTwoFactorAuthResponse
+	18, // 24: processing.owner.v1.OwnerService.DisableTwoFactorAuth:output_type -> processing.owner.v1.DisableTwoFactorAuthResponse
+	20, // 25: processing.owner.v1.OwnerService.GetTwoFactorAuthData:output_type -> processing.owner.v1.GetTwoFactorAuthDataResponse
+	22, // 26: processing.owner.v1.OwnerService.ValidateTwoFactorToken:output_type -> processing.owner.v1.ValidateTwoFactorTokenResponse
+	18, // [18:27] is the sub-list for method output_type
+	9,  // [9:18] is the sub-list for method input_type
+	9,  // [9:9] is the sub-list for extension type_name
+	9,  // [9:9] is the sub-list for extension extendee
+	0,  // [0:9] is the sub-list for field type_name
 }
 
 func init() { file_processing_owner_v1_owner_proto_init() }
@@ -1177,14 +1454,14 @@ func file_processing_owner_v1_owner_proto_init() {
 	if File_processing_owner_v1_owner_proto != nil {
 		return
 	}
-	file_processing_owner_v1_owner_proto_msgTypes[17].OneofWrappers = []any{}
+	file_processing_owner_v1_owner_proto_msgTypes[20].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_processing_owner_v1_owner_proto_rawDesc), len(file_processing_owner_v1_owner_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   21,
+			NumMessages:   24,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

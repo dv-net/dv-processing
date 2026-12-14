@@ -6,16 +6,18 @@ import (
 	"fmt"
 	"net/http"
 
+	"github.com/dv-net/dv-processing/rpccode"
+
 	"connectrpc.com/connect"
 	"github.com/google/uuid"
-	"github.com/samber/lo"
 
 	ownerv1 "github.com/dv-net/dv-processing/api/processing/owner/v1"
 	"github.com/dv-net/dv-processing/api/processing/owner/v1/ownerv1connect"
-	"github.com/dv-net/dv-processing/internal/constants"
 	"github.com/dv-net/dv-processing/internal/services/baseservices"
 	"github.com/dv-net/dv-processing/internal/services/owners"
+	"github.com/dv-net/dv-processing/internal/signer"
 	"github.com/dv-net/dv-processing/internal/store/storecmn"
+	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
 type ownersServer struct {
@@ -38,6 +40,31 @@ func (s *ownersServer) RegisterHandler(opts ...connect.HandlerOption) (string, h
 	return ownerv1connect.NewOwnerServiceHandler(s, opts...)
 }
 
+// PrepareCreate reserves an owner id and returns the import key of dv-signer for sealing
+// the mnemonic of the new owner.
+func (s *ownersServer) PrepareCreate(ctx context.Context, request *connect.Request[ownerv1.PrepareCreateRequest]) (*connect.Response[ownerv1.PrepareCreateResponse], error) {
+	cid, err := uuid.Parse(request.Msg.GetClientId())
+	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("client id: %w", err))
+	}
+
+	prepared, err := s.bs.Owners().PrepareCreate(ctx, owners.PrepareCreateParams{ClientID: cid, ExternalID: request.Msg.GetExternalId()})
+	if err != nil {
+		return nil, createOwnerError("prepare create owner", err)
+	}
+
+	ik := prepared.ImportKey
+	return connect.NewResponse(&ownerv1.PrepareCreateResponse{
+		OwnerId:            prepared.OwnerID.String(),
+		ExpiresAt:          timestamppb.New(prepared.ExpiresAt),
+		ImportKeyId:        ik.ID,
+		ImportPublicKey:    ik.PublicKey,
+		ImportKeyExpiresAt: timestamppb.New(ik.ExpiresAt),
+		ImportKeySignature: ik.Signature,
+		IdentityPublicKey:  ik.Identity,
+	}), nil
+}
+
 func (s *ownersServer) Create(ctx context.Context, request *connect.Request[ownerv1.CreateRequest]) (*connect.Response[ownerv1.CreateResponse], error) {
 	cid, err := uuid.Parse(request.Msg.GetClientId())
 	if err != nil {
@@ -45,128 +72,65 @@ func (s *ownersServer) Create(ctx context.Context, request *connect.Request[owne
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 
-	owner, err := s.bs.Owners().Create(ctx, owners.CreateParams{
+	params := owners.CreateParams{
 		ClientID:   cid,
 		ExternalID: request.Msg.GetExternalId(),
 		Mnemonic:   request.Msg.GetMnemonic(),
-	})
-	if err != nil {
-		if errors.Is(err, owners.ErrClientNotFound) || errors.Is(err, owners.ErrExternalIDExists) {
-			return nil, connect.NewError(connect.CodeInvalidArgument, err)
+	}
+	if sm := request.Msg.GetSealedMnemonic(); sm != nil {
+		if params.OwnerID, err = uuid.Parse(request.Msg.GetOwnerId()); err != nil {
+			return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("owner id: %w", err))
 		}
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("owner insert: %w", err))
-	}
-
-	return connect.NewResponse(&ownerv1.CreateResponse{Id: owner.ID.String()}), nil
-}
-
-func (s *ownersServer) GetSeeds(ctx context.Context, request *connect.Request[ownerv1.GetSeedsRequest]) (*connect.Response[ownerv1.GetSeedsResponse], error) {
-	oid, err := uuid.Parse(request.Msg.GetOwnerId())
-	if err != nil {
-		err = fmt.Errorf("owner id: %w", err)
-		return nil, connect.NewError(connect.CodeInvalidArgument, err)
-	}
-
-	otp := request.Msg.GetTotp()
-	if otp == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("otp undefined"))
-	}
-
-	data, err := s.bs.Owners().GetSeeds(ctx, oid, otp)
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-
-	return connect.NewResponse(&ownerv1.GetSeedsResponse{
-		Mnemonic:   data.Mnemonic,
-		PassPhrase: data.PassPhrase,
-	}), nil
-}
-
-func (s *ownersServer) GetPrivateKeys(
-	ctx context.Context,
-	request *connect.Request[ownerv1.GetPrivateKeysRequest],
-) (*connect.Response[ownerv1.GetPrivateKeysResponse], error) {
-	oid, err := uuid.Parse(request.Msg.GetOwnerId())
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("owner id undefined: %w", err))
-	}
-
-	otp := request.Msg.GetTotp()
-	if otp == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("otp undefined"))
-	}
-
-	// Get all private keys for the owner.
-	data, err := s.bs.Owners().GetAllPrivateKeys(ctx, owners.GetAllPrivateKeysRequest{
-		OwnerID: oid,
-		OTP:     otp,
-	})
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
-
-	res := &ownerv1.GetPrivateKeysResponse{
-		Keys: make(map[string]*ownerv1.KeyPairSequence),
-	}
-
-	for blockchain, privateKeys := range *data {
-		if res.Keys[blockchain.String()] == nil {
-			res.Keys[blockchain.String()] = new(ownerv1.KeyPairSequence)
-		}
-
-		for _, privateKey := range privateKeys {
-			res.Keys[blockchain.String()].Pairs = append(res.Keys[blockchain.String()].Pairs, &ownerv1.KeyPair{
-				PublicKey:  privateKey.PublicKey,
-				PrivateKey: privateKey.PrivateKey,
-				Address:    privateKey.Address,
-				Kind:       privateKey.Kind.String(),
-			})
+		params.Mnemonic = ""
+		params.Sealed = &signer.SealedMnemonic{
+			ImportKeyID:     sm.GetImportKeyId(),
+			EncapsulatedKey: sm.GetEncapsulatedKey(),
+			Blob:            sm.GetSealedBlob(),
 		}
 	}
 
-	return connect.NewResponse(res), nil
+	owner, err := s.bs.Owners().Create(ctx, params)
+	if err != nil {
+		return nil, createOwnerError("create owner", err)
+	}
+
+	return connect.NewResponse(&ownerv1.CreateResponse{Id: owner.ID.String(), MasterFingerprint: owner.MasterFingerprint}), nil
 }
 
-func (s *ownersServer) GetHotWalletKeys(ctx context.Context, request *connect.Request[ownerv1.GetHotWalletKeysRequest]) (*connect.Response[ownerv1.GetHotWalletKeysResponse], error) {
-	oid, err := uuid.Parse(request.Msg.GetOwnerId())
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("owner id undefined: %w", err))
+// createOwnerError maps an error of PrepareCreate or Create to a connect code. A sealed
+// mnemonic refused by dv-signer is InvalidArgument without the reason (dv-signer gives
+// none either, the reason is in its audit log).
+func createOwnerError(op string, err error) error {
+	var ce *connect.Error
+	switch {
+	case errors.Is(err, owners.ErrClientNotFound), errors.Is(err, owners.ErrExternalIDExists),
+		errors.Is(err, owners.ErrNoReservation), errors.Is(err, owners.ErrSealedMnemonic):
+		return connect.NewError(connect.CodeInvalidArgument, err)
+	case errors.Is(err, signer.ErrUnavailable):
+		return connect.NewError(connect.CodeUnavailable, fmt.Errorf("%s: dv-signer is unavailable or the import key has expired, retry: %w", op, err))
+	case errors.As(err, &ce) && ce.Code() == connect.CodeInvalidArgument:
+		return connect.NewError(connect.CodeInvalidArgument, errors.New("dv-signer refused the sealed mnemonic"))
+	default:
+		return internalError(fmt.Errorf("%s: %w", op, err))
 	}
+}
 
-	otp := request.Msg.GetOtp()
-	if otp == "" {
-		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("otp undefined"))
-	}
+// keysInSigner refuses key exports: the keys are in dv-signer and leave it only on the
+// signer host (dv-signer admin export-mnemonic).
+func keysInSigner() error {
+	return serviceError(connect.CodeFailedPrecondition, rpccode.GetErrorByCode(rpccode.RPCCodeKeysInSigner))
+}
 
-	data, err := s.bs.Owners().GetHotWalletKeys(ctx, &owners.GetHotWalletKeysRequest{
-		OwnerID:           oid,
-		OTP:               otp,
-		WalletAddresses:   request.Msg.GetWalletAddresses(),
-		ExcludedAddresses: request.Msg.GetExcludedWalletAddresses(),
-	})
-	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
-	}
+func (s *ownersServer) GetSeeds(context.Context, *connect.Request[ownerv1.GetSeedsRequest]) (*connect.Response[ownerv1.GetSeedsResponse], error) {
+	return nil, keysInSigner()
+}
 
-	res := &ownerv1.GetHotWalletKeysResponse{
-		Entries: make([]*ownerv1.GetHotWalletKeysItem, 0),
-	}
+func (s *ownersServer) GetPrivateKeys(context.Context, *connect.Request[ownerv1.GetPrivateKeysRequest]) (*connect.Response[ownerv1.GetPrivateKeysResponse], error) {
+	return nil, keysInSigner()
+}
 
-	for blockchain, items := range *data {
-		res.Entries = append(res.Entries, &ownerv1.GetHotWalletKeysItem{
-			Name: constants.BlockchainTypeToPB(blockchain),
-			Items: lo.Map(items, func(item owners.PrivateKeyItem, _ int) *ownerv1.PrivateKeyItem {
-				return &ownerv1.PrivateKeyItem{
-					Address:    item.Address,
-					PublicKey:  item.PublicKey,
-					PrivateKey: item.PrivateKey,
-				}
-			}),
-		})
-	}
-
-	return connect.NewResponse(res), nil
+func (s *ownersServer) GetHotWalletKeys(context.Context, *connect.Request[ownerv1.GetHotWalletKeysRequest]) (*connect.Response[ownerv1.GetHotWalletKeysResponse], error) {
+	return nil, keysInSigner()
 }
 
 // ConfirmTwoFactorAuth Confirm owner two auth
@@ -185,7 +149,7 @@ func (s *ownersServer) ConfirmTwoFactorAuth(
 	}
 
 	if err := s.bs.Owners().ConfirmTwoFactorAuth(ctx, oid, otp); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("confirm two factor auth: %w", err))
+		return nil, serviceError(connect.CodeInternal, fmt.Errorf("confirm two factor auth: %w", err))
 	}
 
 	return connect.NewResponse(new(ownerv1.ConfirmTwoFactorAuthResponse)), nil
@@ -207,7 +171,7 @@ func (s *ownersServer) DisableTwoFactorAuth(
 	}
 
 	if err := s.bs.Owners().DisableTwoFactorAuth(ctx, oid, otp); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("disable two factor auth: %w", err))
+		return nil, serviceError(connect.CodeInternal, fmt.Errorf("disable two factor auth: %w", err))
 	}
 
 	return connect.NewResponse(new(ownerv1.DisableTwoFactorAuthResponse)), nil
@@ -223,7 +187,7 @@ func (s *ownersServer) GetTwoFactorAuthData(ctx context.Context, request *connec
 
 	data, err := s.bs.Owners().GetTwoFactorAuthData(ctx, oid)
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, err)
+		return nil, serviceError(connect.CodeInternal, err)
 	}
 
 	return connect.NewResponse(&ownerv1.GetTwoFactorAuthDataResponse{
@@ -248,7 +212,7 @@ func (s *ownersServer) ValidateTwoFactorToken(
 
 	// TODO: Decide on returning either error/true or false/true
 	if err := s.bs.Owners().ValidateTwoFactorToken(ctx, oid, otp); err != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("validate two factor auth: %w", err))
+		return nil, serviceError(connect.CodeInvalidArgument, fmt.Errorf("validate two factor auth: %w", err))
 	}
 
 	return connect.NewResponse(new(ownerv1.ValidateTwoFactorTokenResponse)), nil

@@ -9,6 +9,20 @@ and this project adheres to [Semantic Versioning]https://semver.org/spec/v2.0.0.
 
 ### Unreleased
 
+**Breaking: processing signs only through dv-signer.** The config needs a `signer` section, without it processing does not start. Before updating: make a dump of the database, install [dv-signer](https://github.com/dv-net/dv-signer), create its vault. After updating: `dv-signer admin join-token --addr <host:port>` on the signer host, `dv-processing signer join -c config.yaml <code>` on this one, restart processing.
+
+- feat!: owner keys, transaction signing and TOTP are in dv-signer; local signing is removed
+- feat: existing owners are moved into dv-signer at start: every wallet address is checked against the keys of dv-signer before an owner is linked; until then requests that need its keys return rpc code `3008`. Nothing is wiped in processing
+- feat: `dv-processing signer join <code>` connects processing to dv-signer with a one-time code from `dv-signer admin join-token`: creates the processing key on this host, verifies the signer by the pin in the code and writes the `signer` section of the config
+- feat: `dv-processing signer link-owners` links owners imported into dv-signer by hand; `dv-processing signer wipe-secrets` wipes the mnemonics, passphrases and TOTP secrets of linked owners from the database (irreversible, only checks without `--confirm`)
+- feat: `OwnerService.PrepareCreate` and `CreateRequest.sealed_mnemonic`: the client seals the mnemonic of a new owner for dv-signer, processing never sees it; `CreateRequest.mnemonic` is deprecated; `CreateResponse` returns `master_fingerprint`
+- feat: wallet addresses are derived from public account keys signed by dv-signer, so they are issued while dv-signer is locked
+- feat!: transfers from hot wallets to cold and processing wallets need the destination on the cold wallet list saved with TOTP
+- feat!: mnemonics and private keys are no longer returned over the API (rpc code `5006`), TOTP can not be disabled through processing (`5008`): both are done on the signer host
+- feat: rpc codes `3005`-`3008`, `4002`, `5006`-`5008`, see [rpccode/README.md](rpccode/README.md)
+- fix: two concurrent wallet creations could get the same sequence, i.e. the same address: sequences are allocated and registered in the database
+- fix: bump Go to 1.27.5, go-ethereum to 1.17.10 and golang.org/x/crypto to 0.60.0
+
 ### [0.9.18] - 2026-12-04
 - fix: creating a client no longer calls the old admin `/merchant/register` endpoint or stores the secret it used to return
 

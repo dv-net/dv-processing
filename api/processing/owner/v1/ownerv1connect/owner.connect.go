@@ -33,6 +33,9 @@ const (
 // reflection-formatted method names, remove the leading slash and convert the remaining slash to a
 // period.
 const (
+	// OwnerServicePrepareCreateProcedure is the fully-qualified name of the OwnerService's
+	// PrepareCreate RPC.
+	OwnerServicePrepareCreateProcedure = "/processing.owner.v1.OwnerService/PrepareCreate"
 	// OwnerServiceCreateProcedure is the fully-qualified name of the OwnerService's Create RPC.
 	OwnerServiceCreateProcedure = "/processing.owner.v1.OwnerService/Create"
 	// OwnerServiceGetSeedsProcedure is the fully-qualified name of the OwnerService's GetSeeds RPC.
@@ -59,6 +62,9 @@ const (
 
 // OwnerServiceClient is a client for the processing.owner.v1.OwnerService service.
 type OwnerServiceClient interface {
+	// Reserve an owner id and get the import key of dv-signer: the client seals the
+	// mnemonic of the new owner with them and calls Create.
+	PrepareCreate(context.Context, *connect.Request[v1.PrepareCreateRequest]) (*connect.Response[v1.PrepareCreateResponse], error)
 	// Create owner of client (creates processing wallet as side effect)
 	Create(context.Context, *connect.Request[v1.CreateRequest]) (*connect.Response[v1.CreateResponse], error)
 	// Get owner mnemonic phrases
@@ -88,6 +94,12 @@ func NewOwnerServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 	baseURL = strings.TrimRight(baseURL, "/")
 	ownerServiceMethods := v1.File_processing_owner_v1_owner_proto.Services().ByName("OwnerService").Methods()
 	return &ownerServiceClient{
+		prepareCreate: connect.NewClient[v1.PrepareCreateRequest, v1.PrepareCreateResponse](
+			httpClient,
+			baseURL+OwnerServicePrepareCreateProcedure,
+			connect.WithSchema(ownerServiceMethods.ByName("PrepareCreate")),
+			connect.WithClientOptions(opts...),
+		),
 		create: connect.NewClient[v1.CreateRequest, v1.CreateResponse](
 			httpClient,
 			baseURL+OwnerServiceCreateProcedure,
@@ -141,6 +153,7 @@ func NewOwnerServiceClient(httpClient connect.HTTPClient, baseURL string, opts .
 
 // ownerServiceClient implements OwnerServiceClient.
 type ownerServiceClient struct {
+	prepareCreate          *connect.Client[v1.PrepareCreateRequest, v1.PrepareCreateResponse]
 	create                 *connect.Client[v1.CreateRequest, v1.CreateResponse]
 	getSeeds               *connect.Client[v1.GetSeedsRequest, v1.GetSeedsResponse]
 	getPrivateKeys         *connect.Client[v1.GetPrivateKeysRequest, v1.GetPrivateKeysResponse]
@@ -149,6 +162,11 @@ type ownerServiceClient struct {
 	disableTwoFactorAuth   *connect.Client[v1.DisableTwoFactorAuthRequest, v1.DisableTwoFactorAuthResponse]
 	getTwoFactorAuthData   *connect.Client[v1.GetTwoFactorAuthDataRequest, v1.GetTwoFactorAuthDataResponse]
 	validateTwoFactorToken *connect.Client[v1.ValidateTwoFactorTokenRequest, v1.ValidateTwoFactorTokenResponse]
+}
+
+// PrepareCreate calls processing.owner.v1.OwnerService.PrepareCreate.
+func (c *ownerServiceClient) PrepareCreate(ctx context.Context, req *connect.Request[v1.PrepareCreateRequest]) (*connect.Response[v1.PrepareCreateResponse], error) {
+	return c.prepareCreate.CallUnary(ctx, req)
 }
 
 // Create calls processing.owner.v1.OwnerService.Create.
@@ -193,6 +211,9 @@ func (c *ownerServiceClient) ValidateTwoFactorToken(ctx context.Context, req *co
 
 // OwnerServiceHandler is an implementation of the processing.owner.v1.OwnerService service.
 type OwnerServiceHandler interface {
+	// Reserve an owner id and get the import key of dv-signer: the client seals the
+	// mnemonic of the new owner with them and calls Create.
+	PrepareCreate(context.Context, *connect.Request[v1.PrepareCreateRequest]) (*connect.Response[v1.PrepareCreateResponse], error)
 	// Create owner of client (creates processing wallet as side effect)
 	Create(context.Context, *connect.Request[v1.CreateRequest]) (*connect.Response[v1.CreateResponse], error)
 	// Get owner mnemonic phrases
@@ -218,6 +239,12 @@ type OwnerServiceHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewOwnerServiceHandler(svc OwnerServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	ownerServiceMethods := v1.File_processing_owner_v1_owner_proto.Services().ByName("OwnerService").Methods()
+	ownerServicePrepareCreateHandler := connect.NewUnaryHandler(
+		OwnerServicePrepareCreateProcedure,
+		svc.PrepareCreate,
+		connect.WithSchema(ownerServiceMethods.ByName("PrepareCreate")),
+		connect.WithHandlerOptions(opts...),
+	)
 	ownerServiceCreateHandler := connect.NewUnaryHandler(
 		OwnerServiceCreateProcedure,
 		svc.Create,
@@ -268,6 +295,8 @@ func NewOwnerServiceHandler(svc OwnerServiceHandler, opts ...connect.HandlerOpti
 	)
 	return "/processing.owner.v1.OwnerService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
+		case OwnerServicePrepareCreateProcedure:
+			ownerServicePrepareCreateHandler.ServeHTTP(w, r)
 		case OwnerServiceCreateProcedure:
 			ownerServiceCreateHandler.ServeHTTP(w, r)
 		case OwnerServiceGetSeedsProcedure:
@@ -292,6 +321,10 @@ func NewOwnerServiceHandler(svc OwnerServiceHandler, opts ...connect.HandlerOpti
 
 // UnimplementedOwnerServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedOwnerServiceHandler struct{}
+
+func (UnimplementedOwnerServiceHandler) PrepareCreate(context.Context, *connect.Request[v1.PrepareCreateRequest]) (*connect.Response[v1.PrepareCreateResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("processing.owner.v1.OwnerService.PrepareCreate is not implemented"))
+}
 
 func (UnimplementedOwnerServiceHandler) Create(context.Context, *connect.Request[v1.CreateRequest]) (*connect.Response[v1.CreateResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("processing.owner.v1.OwnerService.Create is not implemented"))

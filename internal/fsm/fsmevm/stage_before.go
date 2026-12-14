@@ -192,13 +192,14 @@ func (s *FSM) sendBaseAssetForBurn(ctx context.Context, wf *workflow.Workflow, _
 		)
 	}
 
-	// get wallet creds
-	wcreds, err := s.getWalletCreds(ctx, s.transfer.OwnerID, uint32(processingWallet.Sequence)) //nolint:gosec
+	sctx, err := s.gasTopUpSignContext(ctx)
 	if err != nil {
-		return fmt.Errorf("get wallet creds: %w", err)
+		return err
 	}
 
-	_, sendStateData, err := s.sendBaseAsset(ctx, wcreds, s.transfer.GetFromAddress(), needFeeBaseAssetAmount, estimateResult)
+	from := newSender(processingWallet.Address, processingWallet.Sequence)
+
+	_, sendStateData, err := s.sendBaseAsset(ctx, sctx, from, s.transfer.GetFromAddress(), needFeeBaseAssetAmount, estimateResult)
 	if err != nil {
 		return fmt.Errorf("send %s: %w", s.evm.Blockchain().GetAssetIdentifier(), err)
 	}

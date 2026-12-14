@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/dv-net/dv-processing/internal/signer"
+
 	"github.com/ltcsuite/ltcd/btcjson"
 
 	"github.com/dv-net/dv-processing/internal/config"
@@ -90,7 +92,17 @@ func NewFSM(
 			return nil
 		}),
 	).SetOnFailureFn(func(ctx context.Context, w *workflow.Workflow, err error) error {
-		if err != nil && w.CurrentStage() != nil && w.CurrentStage().Name != stageAfterSending {
+		if err == nil {
+			return nil
+		}
+
+		// dv-signer is locked or unreachable: nothing was signed, the transfer stays in
+		// progress and the step runs again (the worker snoozes the job)
+		if errors.Is(err, signer.ErrUnavailable) {
+			return nil
+		}
+
+		if w.CurrentStage() != nil && w.CurrentStage().Name != stageAfterSending {
 			return fsm.sendFailureEvent(ctx, w, err)
 		}
 
@@ -198,21 +210,10 @@ func (s *FSM) sendTransfer(ctx context.Context, _ *workflow.Workflow, _ *workflo
 
 	toAddress := s.transfer.GetToAddress()
 
-	// get owner
-	owner, err := s.bs.Owners().GetByID(ctx, s.transfer.OwnerID)
-	if err != nil {
-		return fmt.Errorf("get owner: %w", err)
-	}
-
-	// validate pass phrase
-	// if !owner.PassPhrase.Valid || owner.PassPhrase.String == "" {
-	// 	return fmt.Errorf("empty passphrase")
-	// }
-
 	// define a new transaction builder
 	newTx := doge.NewTxBuilder(s.doge.WalletSDK.ChainParams())
 
-	totalUTXOAmount, err := s.processAddressesUTXOs(ctx, owner, newTx, s.transfer.FromAddresses)
+	totalUTXOAmount, signInputs, err := s.processAddressesUTXOs(ctx, newTx, s.transfer.FromAddresses)
 	if err != nil {
 		return fmt.Errorf("get addresses utxo: %w", err)
 	}
@@ -262,9 +263,10 @@ func (s *FSM) sendTransfer(ctx context.Context, _ *workflow.Workflow, _ *workflo
 		return err
 	}
 
-	// sign original transaction
-	if err := newTx.SignTx(); err != nil {
-		return fmt.Errorf("sign transaction: %w", err)
+	// sign the transaction through the signer: the outputs are the recipient and the change
+	signedTx, err := s.signTx(ctx, newTx, signInputs, []string{toAddress, s.transfer.FromAddresses[0]})
+	if err != nil {
+		return err
 	}
 
 	s.logger.Infow("transaction data last",
@@ -273,15 +275,15 @@ func (s *FSM) sendTransfer(ctx context.Context, _ *workflow.Workflow, _ *workflo
 		"weight", txSizeData.Weight.String(),
 		"v_size", txSizeData.VSize.String(),
 		"total_fee", txSizeData.TotalFee.String(),
-		"result_value", newTx.MsgTx().TxOut[0].Value,
+		"result_value", signedTx.TxOut[0].Value,
 	)
 
-	if newTx.MsgTx().TxOut[0].Value < 0 {
-		return fmt.Errorf("result value is less than zero: %d", newTx.MsgTx().TxOut[0].Value)
+	if signedTx.TxOut[0].Value < 0 {
+		return fmt.Errorf("result value is less than zero: %d", signedTx.TxOut[0].Value)
 	}
 
 	// update transfer and set tx hash
-	s.transfer, err = s.bs.Transfers().SetTxHash(ctx, s.transfer.ID, newTx.MsgTx().TxHash().String())
+	s.transfer, err = s.bs.Transfers().SetTxHash(ctx, s.transfer.ID, signedTx.TxHash().String())
 	if err != nil {
 		return fmt.Errorf("set tx hash: %w", err)
 	}
@@ -298,7 +300,7 @@ func (s *FSM) sendTransfer(ctx context.Context, _ *workflow.Workflow, _ *workflo
 		"min_utxo_amount":   s.minUTXOAmount.String(),
 		"transfer_amount":   transferAmount.String(),
 		"amount_remaining":  amountRemaining.String(),
-		"result_value":      newTx.MsgTx().TxOut[0].Value,
+		"result_value":      signedTx.TxOut[0].Value,
 		"whole_amount":      s.transfer.WholeAmount,
 		"requested_amount":  s.transfer.Amount.Decimal.Mul(assetDecimals).String(),
 		"requested_fee":     s.transfer.Fee.Decimal.String(),
@@ -307,7 +309,7 @@ func (s *FSM) sendTransfer(ctx context.Context, _ *workflow.Workflow, _ *workflo
 
 	// refunds of the native coin pay the fee from the amount
 	if s.transfer.FeeFromAmount() {
-		sentAmount := decimal.NewFromInt(newTx.MsgTx().TxOut[0].Value)
+		sentAmount := decimal.NewFromInt(signedTx.TxOut[0].Value)
 		stateData["refund"] = map[string]any{
 			"amount":      s.transfer.Amount.Decimal.String(),
 			"fee":         transferAmount.Sub(sentAmount).Div(assetDecimals).String(),
@@ -332,9 +334,9 @@ func (s *FSM) sendTransfer(ctx context.Context, _ *workflow.Workflow, _ *workflo
 
 	errCh := make(chan error, 1)
 	go func() {
-		_, err := s.doge.Node().SendRawTransaction(newTx.MsgTx(), false)
+		_, err := s.doge.Node().SendRawTransaction(signedTx, false)
 		if err != nil {
-			err = fmt.Errorf("failed to send transaction [%s]: %w", newTx.MsgTx().TxHash().String(), err)
+			err = fmt.Errorf("failed to send transaction [%s]: %w", signedTx.TxHash().String(), err)
 		}
 		errCh <- err
 	}()

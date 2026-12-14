@@ -3,18 +3,24 @@ package transfers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/shopspring/decimal"
 
 	"github.com/dv-net/dv-processing/internal/constants"
 	"github.com/dv-net/dv-processing/internal/models"
+	"github.com/dv-net/dv-processing/internal/services/wallets"
+	"github.com/dv-net/dv-processing/internal/signer"
+	"github.com/dv-net/dv-processing/internal/store/repos"
 	"github.com/dv-net/dv-processing/internal/store/repos/repo_transfers"
 	"github.com/dv-net/dv-processing/pkg/dbutils/pgtypeutils"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/wconstants"
+	"github.com/dv-net/dv-processing/rpccode"
 )
 
 type CreateTransferRequest struct {
@@ -53,6 +59,9 @@ type CreateTransferRequest struct {
 	walletToType         constants.WalletType
 	executeAfter         *time.Time
 	twoFactorConfirmedAt *time.Time
+	// secondFactor is set when dv-signer checks the TOTP: the transfer is approved in it
+	// in the transaction that creates the transfer
+	secondFactor signer.SecondFactor
 }
 
 // Create transfer
@@ -73,6 +82,12 @@ func (s *Service) Create(ctx context.Context, req CreateTransferRequest) (*model
 	// validate request
 	if err := req.validate(s.config); err != nil {
 		return nil, fmt.Errorf("invalid request: %w", err)
+	}
+
+	// a transfer is not accepted while the owner's signer can not sign; one accepted
+	// before the signer got locked waits for it in the FSM
+	if err := s.checkSigner(ctx, req.OwnerID); err != nil {
+		return nil, err
 	}
 
 	// network and TOTP checks are done before the lock to not block other transfers
@@ -96,6 +111,10 @@ func (s *Service) Create(ctx context.Context, req CreateTransferRequest) (*model
 
 	owner, err := s.checkTransfer(ctx, &req)
 	if err != nil {
+		return nil, err
+	}
+
+	if err := s.checkColdList(ctx, &req); err != nil {
 		return nil, err
 	}
 
@@ -137,9 +156,36 @@ func (s *Service) Create(ctx context.Context, req CreateTransferRequest) (*model
 		createParams.WalletToType = &req.walletToType
 	}
 
-	newTransfer, err := s.store.Transfers().Create(ctx, createParams)
+	if req.secondFactor != nil && len(req.FromAddresses) != 1 {
+		// dv-signer approves a withdrawal from one address
+		return nil, fmt.Errorf("%s transfer with dv-signer keys is sent from one address", req.Purpose)
+	}
+
+	// the approval needs the transfer id: a refused code rolls the transfer back, an
+	// approval of a transfer that was not committed expires unused
+	var newTransfer *models.Transfer
+	err = pgx.BeginTxFunc(ctx, s.store.PSQLConn(), pgx.TxOptions{}, func(tx pgx.Tx) error {
+		var err error
+		newTransfer, err = s.store.Transfers(repos.WithTx(tx)).Create(ctx, createParams)
+		if err != nil {
+			return convertCreateError(err)
+		}
+		if req.secondFactor == nil {
+			return nil // no TOTP: nothing to approve
+		}
+		return s.approve(ctx, approval{
+			sf:         req.secondFactor,
+			ownerID:    req.OwnerID,
+			blockchain: req.Blockchain,
+			from:       req.FromAddresses[0],
+			to:         req.ToAddresses[0],
+			asset:      req.AssetIdentifier,
+			amount:     req.Amount.Decimal,
+			code:       req.TOTP,
+		}, newTransfer.ID)
+	})
 	if err != nil {
-		return nil, convertCreateError(err)
+		return nil, err
 	}
 
 	return newTransfer, nil
@@ -185,6 +231,8 @@ func (s *Service) checkTransfer(ctx context.Context, req *CreateTransferRequest)
 		if err := s.resolveWalletTo(ctx, req); err != nil {
 			return nil, err
 		}
+	} else if err := s.refuseOwnHotDestination(ctx, req); err != nil {
+		return nil, err
 	}
 
 	// check wallet from type
@@ -240,4 +288,40 @@ func (s *Service) checkTransfer(ctx context.Context, req *CreateTransferRequest)
 	}
 
 	return owner, nil
+}
+
+// checkSigner refuses the transfer with rpc code 3005 (vault locked), 3006 (signer
+// unreachable) or 3008 (the owner is not migrated to dv-signer yet).
+func (s *Service) checkSigner(ctx context.Context, ownerID uuid.UUID) error {
+	err := s.signer.Ready(ctx, ownerID)
+	switch {
+	case err == nil:
+		return nil
+	case errors.Is(err, signer.ErrNoKey):
+		return fmt.Errorf("%w: %w", rpccode.GetErrorByCode(rpccode.RPCCodeOwnerMigrating), err)
+	case errors.Is(err, signer.ErrLocked):
+		return fmt.Errorf("%w: %w", rpccode.GetErrorByCode(rpccode.RPCCodeSignerLocked), err)
+	case errors.Is(err, signer.ErrUnavailable):
+		return fmt.Errorf("%w: %w", rpccode.GetErrorByCode(rpccode.RPCCodeSignerUnavailable), err)
+	default:
+		return fmt.Errorf("check signer: %w", err)
+	}
+}
+
+// refuseOwnHotDestination refuses a payout from the processing wallet to a hot wallet of
+// the same owner: it would be counted as a new deposit. Gas top-ups are not transfers.
+func (s *Service) refuseOwnHotDestination(ctx context.Context, req *CreateTransferRequest) error {
+	for _, to := range req.ToAddresses {
+		check, err := s.walletsSvc.CheckWallet(ctx, req.Blockchain, to)
+		if errors.Is(err, wallets.ErrAddressNotFound) {
+			continue
+		}
+		if err != nil {
+			return fmt.Errorf("check wallet to %s: %w", to, err)
+		}
+		if check.OwnerID == req.OwnerID && check.WalletType == constants.WalletTypeHot {
+			return fmt.Errorf("transfer from the processing wallet to the owner's hot wallet %s would be counted as a deposit", to)
+		}
+	}
+	return nil
 }

@@ -1,12 +1,16 @@
 syntax = "proto3";
 package processing.owner.v1;
 
+import "google/protobuf/timestamp.proto";
 import "processing/common/v1/common.proto";
 
 option go_package = "api/processing/owner/v1";
 
 // Service which interacts with owner
 service OwnerService {
+  // Reserve an owner id and get the import key of dv-signer: the client seals the
+  // mnemonic of the new owner with them and calls Create.
+  rpc PrepareCreate(PrepareCreateRequest) returns (PrepareCreateResponse);
   // Create owner of client (creates processing wallet as side effect)
   rpc Create(CreateRequest) returns (CreateResponse);
   // Get owner mnemonic phrases
@@ -54,14 +58,61 @@ message PrivateKeyItem {
 
 /* Create owner */
 
+/* Prepare create owner */
+
+message PrepareCreateRequest {
+  string client_id = 1;
+  // External id of store
+  string external_id = 2;
+}
+
+// The client seals the mnemonic for dv-signer (dv-signer pkg/importseal.Seal):
+// payload = serialized signer.v1.ImportPayload{mnemonic, passphrase}, recipient =
+// import_public_key, import key id = import_key_id, owner ref = owner_id. Before
+// sealing it checks import_key_signature (dv-signer pkg/attest ImportKey) with the
+// dv-signer identity key it pinned; identity_public_key is for pinning on first use
+// only, never for checking.
+message PrepareCreateResponse {
+  // The id of the new owner, reserved until expires_at for this client and external id.
+  string owner_id = 1;
+  google.protobuf.Timestamp expires_at = 2;
+  string import_key_id = 3;
+  // X25519, 32 bytes.
+  bytes import_public_key = 4;
+  google.protobuf.Timestamp import_key_expires_at = 5;
+  // Ed25519 signature of the dv-signer identity key over the import key.
+  bytes import_key_signature = 6;
+  // Ed25519 identity public key of dv-signer, 32 bytes.
+  bytes identity_public_key = 7;
+}
+
+/* Create owner */
+
 message CreateRequest {
   string client_id = 1;
   // External id of store
   string external_id = 2;
+  // Deprecated: the mnemonic in the clear. Use owner_id and sealed_mnemonic.
   string mnemonic = 3;
+  // Owner id reserved by PrepareCreate for this client and external id.
+  string owner_id = 4;
+  SealedMnemonic sealed_mnemonic = 5;
 }
 
-message CreateResponse { string id = 1; }
+// A mnemonic sealed for dv-signer (see PrepareCreateResponse); passed to dv-signer as it is.
+message SealedMnemonic {
+  string import_key_id = 1;
+  // HPKE encapsulated key, 32 bytes.
+  bytes encapsulated_key = 2;
+  bytes sealed_blob = 3;
+}
+
+message CreateResponse {
+  string id = 1;
+  // BIP32 master key fingerprint of the dv-signer key (hex, 4 bytes): the client
+  // compares it with the one of its mnemonic.
+  string master_fingerprint = 2;
+}
 
 /* Get seeds */
 

@@ -9,13 +9,14 @@ import (
 	"github.com/fbsobreira/gotron-sdk/pkg/proto/core"
 )
 
+// SignFunc signs a transaction built by the node and returns the signed copy.
+type SignFunc func(ctx context.Context, tx *core.Transaction) (*core.Transaction, error)
+
 type ReclaimResourceParams struct {
 	FromAddress  string
-	FromSequence uint32
-	Mnemonic     string
-	PassPhrase   string
 	ToAddress    string
 	ResourceType core.ResourceCode
+	Sign         SignFunc
 }
 
 // Validate
@@ -28,13 +29,9 @@ func (p ReclaimResourceParams) Validate() error {
 		return fmt.Errorf("to address is not valid")
 	}
 
-	if p.Mnemonic == "" {
-		return fmt.Errorf("mnemonic is not valid")
+	if p.Sign == nil {
+		return fmt.Errorf("sign function is not set")
 	}
-
-	// if p.PassPhrase == "" {
-	// 	return fmt.Errorf("pass phrase is not valid")
-	// }
 
 	if p.ResourceType != core.ResourceCode_BANDWIDTH && p.ResourceType != core.ResourceCode_ENERGY {
 		return fmt.Errorf("resource type is not valid")
@@ -51,15 +48,6 @@ func (t *Tron) ReclaimResource(ctx context.Context, params ReclaimResourceParams
 	_, frozenResources, err := t.StakedResources(ctx, params.FromAddress)
 	if err != nil {
 		return nil, fmt.Errorf("get staked resources: %w", err)
-	}
-
-	address, priv, _, err := WalletPubKeyHash(params.Mnemonic, params.PassPhrase, params.FromSequence)
-	if err != nil {
-		return nil, err
-	}
-
-	if address != params.FromAddress {
-		return nil, fmt.Errorf("address %s is not valid, expected %s", address, params.FromAddress)
 	}
 
 	var tx *api.TransactionExtention
@@ -79,9 +67,11 @@ func (t *Tron) ReclaimResource(ctx context.Context, params ReclaimResourceParams
 			return nil, fmt.Errorf("create reclaim tx error: %s", string(tx.Result.Message))
 		}
 
-		if err := t.SignTransaction(tx.GetTransaction(), priv); err != nil {
+		signed, err := params.Sign(ctx, tx.GetTransaction())
+		if err != nil {
 			return nil, fmt.Errorf("sign transaction: %w", err)
 		}
+		tx.Transaction = signed
 
 		if _, err := t.Node().Broadcast(tx.GetTransaction()); err != nil {
 			return nil, fmt.Errorf("broadcast transaction: %w", err)

@@ -98,40 +98,30 @@ func TestCalculateTxSize(t *testing.T) {
 	assert.True(t, sizeData.TotalFee.GreaterThan(decimal.Zero))
 }
 
-func TestEmulateTxSize(t *testing.T) {
+func TestEstimateTxSize(t *testing.T) {
 	chainParams := &chaincfg.MainNetParams
 	builder := btc.NewTxBuilder(chainParams)
 
-	walletSDK := btc.NewWalletSDK(chainParams)
+	require.NoError(t, builder.AddInput(btc.TxInput{
+		PkScript: "0014a04c9b4d0d3b7c80b327b3e81f148e892cb22718",
+		Hash:     "0c1a00189296a937e9bbee4114eb4283edb700834624924e48ca44d04281d712",
+		Sequence: 0,
+		Amount:   1000000,
+	}))
 
-	addrData, err := walletSDK.GenerateAddress(btc.AddressTypeP2WPKH, mnemonic, passphrase, 0)
-	require.NoError(t, err)
-
-	builder.AddInput(btc.TxInput{
-		PrivateKey: addrData.PrivateKey,
-		PkScript:   "0014a04c9b4d0d3b7c80b327b3e81f148e892cb22718",
-		Hash:       "0c1a00189296a937e9bbee4114eb4283edb700834624924e48ca44d04281d712",
-		Sequence:   0,
-		Amount:     1000000,
-	})
-
-	builder.AddOutput("bc1q6uwkfj82nuhnz30zxk25zqad5xf8qqaayteh55", decimal.NewFromInt(1000))
-
-	err = builder.SignTx()
-	require.NoError(t, err)
+	require.NoError(t, builder.AddOutput("bc1q6uwkfj82nuhnz30zxk25zqad5xf8qqaayteh55", decimal.NewFromInt(1000)))
 
 	feePerByte := decimal.NewFromInt(10)
-	sizeData, err := builder.EmulateTxSize(feePerByte)
-	assert.NoError(t, err)
+	sizeData, err := builder.EstimateTxSize(feePerByte)
+	require.NoError(t, err)
 
-	fmt.Println(sizeData.TotalFee)
-
-	assert.True(t, sizeData.TxFullSize.GreaterThan(decimal.Zero))
-	assert.True(t, sizeData.TotalFee.GreaterThan(decimal.Zero))
+	// one P2WPKH input with the longest signature and one P2WPKH output: 110 vbytes
+	assert.Equal(t, "110", sizeData.VSize.String())
+	assert.Empty(t, builder.MsgTx().TxIn[0].Witness, "the estimate must not change the transaction")
 }
 
-// TestEmulateTx this test does not working
-func TestEmulateTx(t *testing.T) {
+// TestEstimateTx estimates the fee of a transaction with random inputs
+func TestEstimateTx(t *testing.T) {
 	chainParams := &chaincfg.MainNetParams
 	builder := btc.NewTxBuilder(chainParams)
 
@@ -164,7 +154,7 @@ func TestEmulateTx(t *testing.T) {
 	require.NoError(t, err)
 
 	// emulate transaction and calculate fee
-	txSizeData, err := builder.EmulateTxSize(decimal.NewFromFloat(30.2))
+	txSizeData, err := builder.EstimateTxSize(decimal.NewFromFloat(30.2))
 	require.NoError(t, err)
 
 	t.Logf("transaction data: %+v", txSizeData)

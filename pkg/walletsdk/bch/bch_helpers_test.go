@@ -7,6 +7,11 @@ import (
 	"github.com/gcash/bchd/chaincfg"
 )
 
+var (
+	mnemonic   = "rubber cotton curious about boss into layer trial hidden under reason deliver visit shield decide pole venue border maze cake tip pulp shift off"
+	passphrase = "47bf5455-607f-4f0e-a32e-ffe8a9fdb2d2" //nolint:gosec
+)
+
 func generateTestSegwitAddresses(count int) ([]*bch.GenerateAddressData, error) {
 	wsdk := bch.NewWalletSDK(&chaincfg.MainNetParams)
 

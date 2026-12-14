@@ -1,15 +1,20 @@
 package fsmbtc
 
 import (
+	"bytes"
 	"context"
+	"encoding/hex"
 	"fmt"
 
+	"github.com/btcsuite/btcd/chaincfg/chainhash"
+
+	"github.com/btcsuite/btcd/wire"
 	"github.com/dv-net/dv-processing/internal/constants"
-	"github.com/dv-net/dv-processing/internal/models"
+	"github.com/dv-net/dv-processing/internal/fsm/signctx"
 	"github.com/dv-net/dv-processing/internal/services/webhooks"
+	"github.com/dv-net/dv-processing/internal/signer"
 	"github.com/dv-net/dv-processing/internal/store/repos"
 	"github.com/dv-net/dv-processing/internal/workflow"
-	"github.com/dv-net/dv-processing/pkg/encryption"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/btc"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/wconstants"
 	"github.com/dv-net/dv-processing/rpccode"
@@ -61,60 +66,132 @@ func (s *FSM) getAddressUTXO(ctx context.Context, fromAddress string) ([]UTXO, e
 }
 
 // getAddressesUTXO
-func (s *FSM) processAddressesUTXOs(ctx context.Context, owner *models.Owner, newTx *btc.TxBuilder, addresses []string) (decimal.Decimal, error) {
+func (s *FSM) processAddressesUTXOs(ctx context.Context, newTx *btc.TxBuilder, addresses []string) (decimal.Decimal, []signer.BitcoinLikeInput, error) {
 	var totalUTXOAmount decimal.Decimal
-	var err error
-
-	mnemonic := owner.Mnemonic
-	if s.config.IsEnabledSeedEncryption() {
-		mnemonic, err = encryption.Decrypt(mnemonic, owner.ID.String())
-		if err != nil {
-			return totalUTXOAmount, fmt.Errorf("decrypt mnemonic: %w", err)
-		}
-	}
+	var signInputs []signer.BitcoinLikeInput
 
 	// get UTXOs for all addresses
 	for _, address := range addresses {
 		// get utxo total amount and inputs
 		utxos, err := s.getAddressUTXO(ctx, address)
 		if err != nil {
-			return totalUTXOAmount, fmt.Errorf("prepare transfer: %w", err)
+			return totalUTXOAmount, nil, fmt.Errorf("prepare transfer: %w", err)
 		}
 
 		// get sequence for wallet
 		sequence, err := s.bs.Wallets().GetSequenceByWalletType(ctx, s.transfer.WalletFromType, s.transfer.OwnerID, wconstants.BlockchainTypeBitcoin, address)
 		if err != nil {
-			return totalUTXOAmount, fmt.Errorf("get sequence by wallet type: %w", err)
+			return totalUTXOAmount, nil, fmt.Errorf("get sequence by wallet type: %w", err)
 		}
 
 		addrType, err := s.btc.WalletSDK.DecodeAddressType(address)
 		if err != nil {
-			return totalUTXOAmount, fmt.Errorf("decode address type: %w", err)
-		}
-
-		addrData, err := s.btc.WalletSDK.GenerateAddress(addrType, mnemonic, owner.PassPhrase.String, uint32(sequence)) //nolint:gosec
-		if err != nil {
-			return totalUTXOAmount, fmt.Errorf("get private key for address %s: %w", address, err)
+			return totalUTXOAmount, nil, fmt.Errorf("decode address type: %w", err)
 		}
 
 		for _, input := range utxos {
+			pkScript, err := hex.DecodeString(input.PkScript)
+			if err != nil {
+				return totalUTXOAmount, nil, fmt.Errorf("decode pk script of %s: %w", input.TxHash, err)
+			}
+
 			txInput := btc.TxInput{
-				PrivateKey: addrData.PrivateKey,
-				PkScript:   input.PkScript,
-				Hash:       input.TxHash,
-				Sequence:   uint32(input.Sequence), //nolint:gosec
-				Amount:     input.Amount.IntPart(),
+				PkScript: input.PkScript,
+				Hash:     input.TxHash,
+				Sequence: uint32(input.Sequence), //nolint:gosec
+				Amount:   input.Amount.IntPart(),
 			}
 
 			if err := newTx.AddInput(txInput); err != nil {
-				return totalUTXOAmount, fmt.Errorf("add transaction input: hash %s, sequence %d: %w", input.TxHash, sequence, err)
+				return totalUTXOAmount, nil, fmt.Errorf("add transaction input: hash %s, sequence %d: %w", input.TxHash, sequence, err)
 			}
+
+			signInputs = append(signInputs, signer.BitcoinLikeInput{
+				Derivation: signer.Derivation{
+					Blockchain:  wconstants.BlockchainTypeBitcoin,
+					AddressType: string(addrType),
+					Sequence:    uint32(sequence), //nolint:gosec
+				},
+				Amount:   input.Amount.IntPart(),
+				PkScript: pkScript,
+			})
 
 			totalUTXOAmount = totalUTXOAmount.Add(input.Amount)
 		}
 	}
 
-	return totalUTXOAmount, nil
+	return totalUTXOAmount, signInputs, nil
+}
+
+// signTx signs the built transaction through the signer. outputAddresses are the recipients
+// of the outputs in their order. The result is checked to be the same transaction with
+// only signatures added: the signer must not change what processing built.
+func (s *FSM) signTx(ctx context.Context, newTx *btc.TxBuilder, inputs []signer.BitcoinLikeInput, outputAddresses []string) (*wire.MsgTx, error) {
+	unsigned := newTx.MsgTx()
+	if len(outputAddresses) < len(unsigned.TxOut) {
+		return nil, fmt.Errorf("%d output addresses for %d outputs", len(outputAddresses), len(unsigned.TxOut))
+	}
+
+	sctx, err := signctx.Transfer(ctx, s.bs.Wallets(), s.transfer, wconstants.BlockchainTypeBitcoin)
+	if err != nil {
+		return nil, fmt.Errorf("transfer sign context: %w", err)
+	}
+
+	ownedOutputs := make([]*signer.Derivation, len(unsigned.TxOut))
+	for i := range unsigned.TxOut {
+		derivation, _, err := signctx.Owned(ctx, s.bs.Wallets(), s.transfer.OwnerID, wconstants.BlockchainTypeBitcoin, outputAddresses[i])
+		if err != nil {
+			return nil, fmt.Errorf("check output %d: %w", i, err)
+		}
+
+		if derivation != nil {
+			addrType, err := s.btc.WalletSDK.DecodeAddressType(outputAddresses[i])
+			if err != nil {
+				return nil, fmt.Errorf("decode address type of output %d: %w", i, err)
+			}
+			derivation.AddressType = string(addrType)
+		}
+
+		ownedOutputs[i] = derivation
+	}
+
+	// the recipient is output 0: its derivation carries the address type
+	if sctx.OwnedDestination != nil {
+		sctx.OwnedDestination = ownedOutputs[0]
+	}
+
+	outputs := make([]signer.BitcoinLikeOutput, len(unsigned.TxOut))
+	for i := range outputs {
+		outputs[i] = signer.BitcoinLikeOutput{Address: outputAddresses[i], Owned: ownedOutputs[i]}
+	}
+
+	var buf bytes.Buffer
+	if err := unsigned.Serialize(&buf); err != nil {
+		return nil, fmt.Errorf("serialize transaction: %w", err)
+	}
+
+	signed, err := s.bs.Signer().SignBitcoinLike(ctx, signer.BitcoinLikeRequest{
+		Context:     sctx,
+		Blockchain:  wconstants.BlockchainTypeBitcoin,
+		UnsignedTx:  buf.Bytes(),
+		Inputs:      inputs,
+		Outputs:     outputs,
+		FetchPrevTx: s.fetchPrevTx,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("sign transaction: %w", err)
+	}
+
+	signedTx := new(wire.MsgTx)
+	if err := signedTx.Deserialize(bytes.NewReader(signed)); err != nil {
+		return nil, fmt.Errorf("decode signed transaction: %w", err)
+	}
+
+	if err := btc.SameUnsignedTx(unsigned, signedTx); err != nil {
+		return nil, fmt.Errorf("sign transaction: %w", err)
+	}
+
+	return signedTx, nil
 }
 
 // sendFailureEvent
@@ -213,7 +290,7 @@ func (s *FSM) addOutputsAndFee(
 	}
 
 	// emulate transaction and calculate fee
-	txSizeData, err = newTx.EmulateTxSize(feePerByte)
+	txSizeData, err = newTx.EstimateTxSize(feePerByte)
 	if err != nil {
 		return txSizeData, fmt.Errorf("emulate transaction size: %w", err)
 	}
@@ -224,7 +301,7 @@ func (s *FSM) addOutputsAndFee(
 		if amountRemaining.LessThan(dustThreshold) {
 			newTx.MsgTx().TxOut = newTx.MsgTx().TxOut[:1]
 
-			txSizeData, err = newTx.EmulateTxSize(feePerByte)
+			txSizeData, err = newTx.EstimateTxSize(feePerByte)
 			if err != nil {
 				return txSizeData, fmt.Errorf("emulate transaction size without change: %w", err)
 			}
@@ -248,7 +325,7 @@ func (s *FSM) addOutputsAndFee(
 		newTx.MsgTx().TxOut = newTx.MsgTx().TxOut[:1]
 		feeOutputIdx = -1
 
-		txSizeData, err = newTx.EmulateTxSize(feePerByte)
+		txSizeData, err = newTx.EstimateTxSize(feePerByte)
 		if err != nil {
 			return txSizeData, fmt.Errorf("emulate transaction size without change: %w", err)
 		}
@@ -323,4 +400,25 @@ func (s *FSM) getFeePerByte() (decimal.Decimal, error) {
 	}
 
 	return feePerByte, nil
+}
+
+// fetchPrevTx returns a previous transaction from the node: dv-signer needs it for P2PKH
+// inputs. The node must keep a transaction index (txindex=1) to find confirmed transactions.
+func (s *FSM) fetchPrevTx(_ context.Context, txid string) ([]byte, error) {
+	hash, err := chainhash.NewHashFromStr(txid)
+	if err != nil {
+		return nil, fmt.Errorf("parse txid %s: %w", txid, err)
+	}
+
+	tx, err := s.btc.Node().GetRawTransaction(hash)
+	if err != nil {
+		return nil, fmt.Errorf("get raw transaction %s (does the node keep txindex?): %w", txid, err)
+	}
+
+	var buf bytes.Buffer
+	if err := tx.MsgTx().Serialize(&buf); err != nil {
+		return nil, fmt.Errorf("serialize transaction %s: %w", txid, err)
+	}
+
+	return buf.Bytes(), nil
 }

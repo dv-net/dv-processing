@@ -15,12 +15,20 @@ import (
 type Querier interface {
 	ConfirmTwoFactorAuth(ctx context.Context, id uuid.UUID) error
 	Create(ctx context.Context, arg CreateParams) (*models.Owner, error)
+	// Hands out an owner id for PrepareCreate.
+	CreateReservation(ctx context.Context, arg CreateReservationParams) error
+	// Creates an owner with the reserved id. The mnemonic is kept by dv-signer only.
+	CreateWithID(ctx context.Context, arg CreateWithIDParams) (*models.Owner, error)
+	DeleteExpiredReservations(ctx context.Context) error
 	DisableTwoFactorAuth(ctx context.Context, otpSecret pgtype.Text, iD uuid.UUID) error
 	ExistsByExternalID(ctx context.Context, externalID string) (bool, error)
 	GetAll(ctx context.Context) ([]*models.Owner, error)
 	GetByID(ctx context.Context, id uuid.UUID) (*models.Owner, error)
 	SetOTPData(ctx context.Context, iD uuid.UUID, otpData pgtype.Text) error
 	SetOTPSecret(ctx context.Context, iD uuid.UUID, otpSecret pgtype.Text) error
+	// Takes a reservation of the client for the external id that has not expired; in the
+	// transaction that creates the owner, so a failed create keeps it.
+	TakeReservation(ctx context.Context, arg TakeReservationParams) (uuid.UUID, error)
 	UpdateMnemonic(ctx context.Context, iD uuid.UUID, mnemonic string) error
 }
 

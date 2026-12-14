@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/dv-net/dv-processing/internal/constants"
+	"github.com/dv-net/dv-processing/internal/fsm/signctx"
 	"github.com/dv-net/dv-processing/internal/models"
 	"github.com/dv-net/dv-processing/internal/workflow"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/tron"
@@ -101,15 +102,16 @@ func (s *FSM) sending(ctx context.Context, _ *workflow.Workflow, _ *workflow.Sta
 		return fmt.Errorf("get sequence by wallet type: %w", err)
 	}
 
-	// get wallet creds
-	wcreds, err := s.getWalletCreds(ctx, s.transfer.OwnerID, uint32(sequence)) //nolint:gosec
+	sctx, err := signctx.Transfer(ctx, s.bs.Wallets(), s.transfer, wconstants.BlockchainTypeTron)
 	if err != nil {
-		return fmt.Errorf("get wallet creds: %w", err)
+		return fmt.Errorf("transfer sign context: %w", err)
 	}
+
+	from := newSender(fromAddress, sequence)
 
 	var newTx *api.TransactionExtention
 	if s.transfer.AssetIdentifier == tron.TrxAssetIdentifier {
-		newTx, err = s.sendTRX(ctx, wcreds, toAddress, amount)
+		newTx, err = s.sendTRX(ctx, sctx, from, toAddress, amount)
 		if err != nil {
 			return fmt.Errorf("send trx: %w", err)
 		}
@@ -119,7 +121,7 @@ func (s *FSM) sending(ctx context.Context, _ *workflow.Workflow, _ *workflow.Sta
 			return fmt.Errorf("get asset info: %w", err)
 		}
 
-		newTx, err = s.sendTrc20(ctx, wcreds, s.transfer.AssetIdentifier, toAddress, amount, assetDecimals, 30_000_000)
+		newTx, err = s.sendTrc20(ctx, sctx, from, s.transfer.AssetIdentifier, toAddress, amount, assetDecimals, 30_000_000)
 		if err != nil {
 			return fmt.Errorf("send trc20: %w", err)
 		}

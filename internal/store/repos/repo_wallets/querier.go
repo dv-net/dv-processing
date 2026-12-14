@@ -7,12 +7,51 @@ package repo_wallets
 import (
 	"context"
 
+	"github.com/dv-net/dv-processing/internal/models"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/wconstants"
 	"github.com/google/uuid"
 )
 
 type Querier interface {
-	MaxSequence(ctx context.Context, blockchain wconstants.BlockchainType, ownerID uuid.UUID) (int32, error)
+	// Owners that are not linked to a dv-signer key: they can not be signed for.
+	CountOwnersWithoutSignerKey(ctx context.Context) (int64, error)
+	// Owners that are not linked to a dv-signer key, oldest first: the automatic migration.
+	ListOwnersWithoutSignerKey(ctx context.Context) ([]uuid.UUID, error)
+	// Transaction level lock of the automatic migration of one owner: several processing
+	// instances do not migrate the same owner at once.
+	TryLockOwnerMigration(ctx context.Context, ownerID uuid.UUID) (bool, error)
+	// Owners linked to a dv-signer key that still keep a secret in processing, oldest first.
+	ListLinkedOwnersWithSecrets(ctx context.Context) ([]uuid.UUID, error)
+	// Wipes the mnemonic, passphrase and TOTP secret of an owner linked to a dv-signer key.
+	WipeOwnerSecrets(ctx context.Context, ownerID uuid.UUID) (int64, error)
+	// Stores an account key. An existing key is kept: it is never replaced, because addresses
+	// already issued are derived from it.
+	CreateAccountKey(ctx context.Context, arg CreateAccountKeyParams) error
+	// Links the owner to a dv-signer key. An existing link is kept: the caller reads it back
+	// and refuses a link to another key.
+	CreateSignerKey(ctx context.Context, arg CreateSignerKeyParams) error
+	// Returns the account key of (owner, chain, address type).
+	GetAccountKey(ctx context.Context, arg GetAccountKeyParams) (*models.OwnerAccountKey, error)
+	// Returns the dv-signer cold wallet list of the owner in a dv-signer chain.
+	GetColdList(ctx context.Context, arg GetColdListParams) (*models.OwnerColdList, error)
+	// Returns the dv-signer key of the owner.
+	GetSignerKeyID(ctx context.Context, ownerID uuid.UUID) (string, error)
+	// Returns the owners linked to dv-signer keys.
+	ListSignerKeyOwners(ctx context.Context) ([]uuid.UUID, error)
+	// Attaches the dv-signer key id and signature to an account key stored by the local
+	// signer (migration). The key itself is never changed.
+	SignAccountKey(ctx context.Context, arg SignAccountKeyParams) (int64, error)
+	// Allocates the next free sequence of (owner, blockchain). The counter row stays locked
+	// until the transaction ends, so creations for the same owner and blockchain are serialized.
+	NextSequence(ctx context.Context, ownerID uuid.UUID, blockchain wconstants.BlockchainType) (int32, error)
+	// Stores a newly attested list; an older version never replaces a newer one.
+	SaveColdList(ctx context.Context, arg SaveColdListParams) error
+	// Records a sequence as used, in the same transaction as the wallet insert. A second wallet
+	// with the same (owner, blockchain, sequence), hot or processing, fails on the primary key.
+	RegisterSequence(ctx context.Context, arg RegisterSequenceParams) error
+	// Moves the counter past a sequence taken without NextSequence (EVM hot wallets reuse
+	// the sequence of the same external wallet in another EVM blockchain).
+	ReserveSequence(ctx context.Context, arg ReserveSequenceParams) error
 }
 
 var _ Querier = (*Queries)(nil)

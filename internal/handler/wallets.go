@@ -13,6 +13,7 @@ import (
 	"github.com/dv-net/dv-processing/api/processing/wallet/v1/walletv1connect"
 	"github.com/dv-net/dv-processing/internal/models"
 	"github.com/dv-net/dv-processing/internal/services/baseservices"
+	"github.com/dv-net/dv-processing/internal/services/owners"
 	"github.com/dv-net/dv-processing/internal/services/wallets"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/btc"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/ltc"
@@ -236,12 +237,10 @@ func (s *walletsServer) CreateOwnerHotWallet(ctx context.Context, request *conne
 		Blockchain:       blockchain,
 		OwnerID:          owner.ID,
 		ExternalWalletID: request.Msg.GetExternalWalletId(),
-		Mnemonic:         owner.Mnemonic,
-		Passphrase:       owner.PassPhrase.String,
 		AddressType:      addressType,
 	})
 	if err != nil {
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("create hot wallet: %w", err))
+		return nil, internalError(fmt.Errorf("create hot wallet: %w", err))
 	}
 
 	return connect.NewResponse(&walletv1.CreateOwnerHotWalletResponse{
@@ -297,17 +296,7 @@ func (s *walletsServer) AttachOwnerColdWallets(ctx context.Context, request *con
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 
-	if owner.OtpSecret.String == "" {
-		return nil, fmt.Errorf("owner has no secret")
-	}
-
-	if !owner.OtpConfirmed {
-		return nil, fmt.Errorf("two-factor authenticator is disabled")
-	}
-
-	if ok := s.bs.Owners().ValidateTwoFactorToken(ctx, owner.ID, otp); ok != nil {
-		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("validate otp: %w", ok))
-	}
+	// dv-signer checks the code when it attests the new list
 
 	batchParams := make([]wallets.CreateColdWalletParams, 0, len(request.Msg.GetAddresses()))
 	for _, address := range request.Msg.GetAddresses() {
@@ -320,8 +309,8 @@ func (s *walletsServer) AttachOwnerColdWallets(ctx context.Context, request *con
 		batchParams = append(batchParams, params)
 	}
 
-	if err := s.bs.Wallets().Cold().BatchAttachColdWallets(ctx, owner.ID, blockchain, batchParams); err != nil {
-		return nil, connect.NewError(connect.CodeInternal, fmt.Errorf("batch create cold wallets: %w", err))
+	if err := s.bs.Wallets().Cold().BatchAttachColdWallets(ctx, owner.ID, blockchain, batchParams, otp); err != nil {
+		return nil, serviceError(connect.CodeInternal, fmt.Errorf("batch create cold wallets: %w", owners.TOTPError(err)))
 	}
 
 	return connect.NewResponse(new(walletv1.AttachOwnerColdWalletsResponse)), nil

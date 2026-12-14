@@ -2,7 +2,6 @@ package fsmtron
 
 import (
 	"context"
-	"crypto/ecdsa"
 	"fmt"
 	"slices"
 	"strings"
@@ -13,7 +12,6 @@ import (
 	"github.com/fbsobreira/gotron-sdk/pkg/common"
 	"github.com/fbsobreira/gotron-sdk/pkg/proto/api"
 	"github.com/fbsobreira/gotron-sdk/pkg/proto/core"
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 	"github.com/shopspring/decimal"
@@ -25,10 +23,10 @@ import (
 	"github.com/dv-net/dv-processing/internal/constants"
 	"github.com/dv-net/dv-processing/internal/models"
 	"github.com/dv-net/dv-processing/internal/services/webhooks"
+	"github.com/dv-net/dv-processing/internal/signer"
 	"github.com/dv-net/dv-processing/internal/store/repos"
 	"github.com/dv-net/dv-processing/internal/store/repos/repo_transfer_transactions"
 	"github.com/dv-net/dv-processing/internal/workflow"
-	"github.com/dv-net/dv-processing/pkg/encryption"
 	"github.com/dv-net/dv-processing/pkg/errutils"
 	"github.com/dv-net/dv-processing/pkg/retry"
 	"github.com/dv-net/dv-processing/pkg/utils"
@@ -193,46 +191,50 @@ func (s *FSM) getAssetDecimals(ctx context.Context, assetIdentifier string) (int
 	return s.bs.EProxy().AssetDecimals(ctx, wconstants.BlockchainTypeTron, assetIdentifier)
 }
 
-type walletCreds struct {
-	Address    string
-	PrivateKey *ecdsa.PrivateKey
-	PublicKey  *ecdsa.PublicKey
+// sender is the wallet a transaction is sent from.
+type sender struct {
+	address  string
+	sequence uint32
 }
 
-// getWalletCreds
-func (s *FSM) getWalletCreds(ctx context.Context, ownerID uuid.UUID, sequence uint32) (*walletCreds, error) {
-	// get owner
-	owner, err := s.bs.Owners().GetByID(ctx, ownerID)
-	if err != nil {
-		return nil, fmt.Errorf("get owner: %w", err)
-	}
-
-	mnemonic := owner.Mnemonic
-	if s.config.IsEnabledSeedEncryption() {
-		mnemonic, err = encryption.Decrypt(mnemonic, owner.ID.String())
-		if err != nil {
-			return nil, fmt.Errorf("decrypt mnemonic: %w", err)
-		}
-	}
-
-	address, priv, public, err := tron.WalletPubKeyHash(mnemonic, owner.PassPhrase.String, sequence)
-	if err != nil {
-		return nil, err
-	}
-
-	return &walletCreds{
-		Address:    address,
-		PrivateKey: priv,
-		PublicKey:  public,
-	}, nil
+// newSender returns the sender of the wallet with the given address and sequence.
+func newSender(address string, sequence int32) sender {
+	return sender{address: address, sequence: uint32(sequence)} //nolint:gosec
 }
 
-func (s *FSM) systemActivation(ctx context.Context, wCreds *walletCreds, toAddress string) (*api.TransactionExtention, error) {
+// signTx signs the transaction built by the node through the signer and puts the signed one
+// into tx. The result is checked to be the same raw_data signed by the sender: the signer
+// must not change what processing built.
+func (s *FSM) signTx(ctx context.Context, sctx signer.Context, from sender, tx *api.TransactionExtention) error {
+	if tx == nil || tx.GetTransaction() == nil {
+		return fmt.Errorf("sign transaction: empty transaction")
+	}
+
+	signed, err := s.bs.Signer().SignTron(ctx, signer.TronRequest{
+		Context:  sctx,
+		From:     from.address,
+		Sequence: from.sequence,
+		Tx:       tx.GetTransaction(),
+	})
+	if err != nil {
+		return fmt.Errorf("sign transaction: %w", err)
+	}
+
+	if err := signer.CheckSignedTron(tx.GetTransaction(), signed, from.address); err != nil {
+		return fmt.Errorf("sign transaction: %w", err)
+	}
+
+	tx.Transaction = signed
+
+	return nil
+}
+
+func (s *FSM) systemActivation(ctx context.Context, sctx signer.Context, from sender, toAddress string) (*api.TransactionExtention, error) {
 	if toAddress == "" {
 		return nil, fmt.Errorf("to address is not valid")
 	}
 
-	tx, err := s.tron.Node().CreateAccount(wCreds.Address, toAddress)
+	tx, err := s.tron.Node().CreateAccount(from.address, toAddress)
 	if err != nil {
 		return nil, fmt.Errorf("create account: %w", err)
 	}
@@ -241,8 +243,8 @@ func (s *FSM) systemActivation(ctx context.Context, wCreds *walletCreds, toAddre
 		return nil, fmt.Errorf("create system activation tx error: %s", string(tx.Result.Message))
 	}
 
-	if err := s.tron.SignTransaction(tx.GetTransaction(), wCreds.PrivateKey); err != nil {
-		return nil, fmt.Errorf("sign transaction: %w", err)
+	if err := s.signTx(ctx, sctx, from, tx); err != nil {
+		return nil, err
 	}
 
 	if err = pgx.BeginTxFunc(ctx, s.st.PSQLConn(), pgx.TxOptions{}, func(dbTx pgx.Tx) error {
@@ -265,7 +267,9 @@ func (s *FSM) systemActivation(ctx context.Context, wCreds *walletCreds, toAddre
 // sendTRX allows to send TRX berween wallets.
 //
 // Important: Amount in TRX. You can use non-integer values, for example, 0.1 TRX. Amount will be converted to SUN automatically.
-func (s *FSM) sendTRX(ctx context.Context, wCreds *walletCreds, toAddress string, amount decimal.Decimal) (*api.TransactionExtention, error) {
+func (s *FSM) sendTRX(ctx context.Context, sctx signer.Context,
+	from sender, toAddress string, amount decimal.Decimal,
+) (*api.TransactionExtention, error) {
 	if toAddress == "" {
 		return nil, fmt.Errorf("to address is not valid")
 	}
@@ -278,12 +282,12 @@ func (s *FSM) sendTRX(ctx context.Context, wCreds *walletCreds, toAddress string
 
 	s.logger.Infow(
 		"send trx",
-		"from", wCreds.Address,
+		"from", from.address,
 		"to", toAddress,
 		"amount", amount.IntPart(),
 	)
 
-	tx, err := s.tron.Node().Transfer(wCreds.Address, toAddress, amount.IntPart())
+	tx, err := s.tron.Node().Transfer(from.address, toAddress, amount.IntPart())
 	if err != nil {
 		return nil, fmt.Errorf("transfer: %w", err)
 	}
@@ -292,8 +296,8 @@ func (s *FSM) sendTRX(ctx context.Context, wCreds *walletCreds, toAddress string
 		return nil, fmt.Errorf("create send trx tx error: %s", string(tx.Result.Message))
 	}
 
-	if err := s.tron.SignTransaction(tx.GetTransaction(), wCreds.PrivateKey); err != nil {
-		return nil, fmt.Errorf("sign transaction: %w", err)
+	if err := s.signTx(ctx, sctx, from, tx); err != nil {
+		return nil, err
 	}
 
 	stateData := map[string]any{
@@ -311,7 +315,9 @@ func (s *FSM) sendTRX(ctx context.Context, wCreds *walletCreds, toAddress string
 	return tx, nil
 }
 
-func (s *FSM) sendTrc20(ctx context.Context, wCreds *walletCreds, contractAddress string, toAddress string, amount decimal.Decimal, decimals int64, feeLimit int64) (*api.TransactionExtention, error) {
+func (s *FSM) sendTrc20(ctx context.Context, sctx signer.Context,
+	from sender, contractAddress string, toAddress string, amount decimal.Decimal, decimals int64, feeLimit int64,
+) (*api.TransactionExtention, error) {
 	if contractAddress == tron.TrxAssetIdentifier || contractAddress == "" {
 		return nil, fmt.Errorf("contract address is not valid")
 	}
@@ -332,7 +338,7 @@ func (s *FSM) sendTrc20(ctx context.Context, wCreds *walletCreds, contractAddres
 
 	s.logger.Infow(
 		"send trc20",
-		"from", wCreds.Address,
+		"from", from.address,
 		"to", toAddress,
 		"contract", contractAddress,
 		"amount", amount.String(),
@@ -340,7 +346,7 @@ func (s *FSM) sendTrc20(ctx context.Context, wCreds *walletCreds, contractAddres
 		"decimals", decimals,
 	)
 
-	tx, err := s.tron.Node().TRC20Send(wCreds.Address, toAddress, contractAddress, amount.BigInt(), feeLimit)
+	tx, err := s.tron.Node().TRC20Send(from.address, toAddress, contractAddress, amount.BigInt(), feeLimit)
 	if err != nil {
 		return nil, fmt.Errorf("cannot make tron transaction: %w", err)
 	}
@@ -349,8 +355,8 @@ func (s *FSM) sendTrc20(ctx context.Context, wCreds *walletCreds, contractAddres
 		return nil, fmt.Errorf("create send trc20 tx error: %s", string(tx.Result.Message))
 	}
 
-	if err := s.tron.SignTransaction(tx.GetTransaction(), wCreds.PrivateKey); err != nil {
-		return nil, fmt.Errorf("sign transaction: %w", err)
+	if err := s.signTx(ctx, sctx, from, tx); err != nil {
+		return nil, err
 	}
 
 	stateData := map[string]any{
@@ -374,7 +380,8 @@ func (s *FSM) sendTrc20(ctx context.Context, wCreds *walletCreds, contractAddres
 // delegateResource
 func (s *FSM) delegateResource(
 	ctx context.Context,
-	wCreds *walletCreds,
+	sctx signer.Context,
+	from sender,
 	toAddress string,
 	amount decimal.Decimal,
 	resourceType core.ResourceCode,
@@ -392,7 +399,7 @@ func (s *FSM) delegateResource(
 		return nil, nil, fmt.Errorf("get chain params: %w", err)
 	}
 
-	accountResources, err := s.tron.Node().GetAccountResource(wCreds.Address)
+	accountResources, err := s.tron.Node().GetAccountResource(from.address)
 	if err != nil {
 		return nil, nil, fmt.Errorf("get account resources: %w", err)
 	}
@@ -409,7 +416,7 @@ func (s *FSM) delegateResource(
 
 	s.logger.Infow(
 		"delegate resource",
-		"from", wCreds.Address,
+		"from", from.address,
 		"to", toAddress,
 		"amount", amount.String(),
 		"coeff", tron.ResourceCoefficient.String(),
@@ -418,7 +425,7 @@ func (s *FSM) delegateResource(
 		"request_id", s.transfer.RequestID,
 	)
 
-	tx, err := s.tron.Node().DelegateResource(wCreds.Address, toAddress, resourceType, delegateBalance, false, 0)
+	tx, err := s.tron.Node().DelegateResource(from.address, toAddress, resourceType, delegateBalance, false, 0)
 	if err != nil {
 		return nil, nil, fmt.Errorf("delegate resource: %w", err)
 	}
@@ -427,8 +434,8 @@ func (s *FSM) delegateResource(
 		return nil, nil, fmt.Errorf("create delegate tx error: %s", string(tx.Result.Message))
 	}
 
-	if err := s.tron.SignTransaction(tx.GetTransaction(), wCreds.PrivateKey); err != nil {
-		return nil, nil, fmt.Errorf("sign transaction: %w", err)
+	if err := s.signTx(ctx, sctx, from, tx); err != nil {
+		return nil, nil, err
 	}
 
 	delegateData := &delegateStateData{
@@ -436,7 +443,7 @@ func (s *FSM) delegateResource(
 		Amount:      amount,
 		Coeff:       tron.ResourceCoefficient,
 		AmountInTrx: delegateBalance,
-		FromAddress: wCreds.Address,
+		FromAddress: from.address,
 		ToAddress:   toAddress,
 	}
 
@@ -457,7 +464,9 @@ func (s *FSM) delegateResource(
 	return tx, delegateData, nil
 }
 
-func (s *FSM) reclaimResource(ctx context.Context, wCreds *walletCreds, toAddress string, amount int64, resourceType core.ResourceCode) (*api.TransactionExtention, *reclaimStateData, error) {
+func (s *FSM) reclaimResource(ctx context.Context, sctx signer.Context,
+	from sender, toAddress string, amount int64, resourceType core.ResourceCode,
+) (*api.TransactionExtention, *reclaimStateData, error) {
 	if toAddress == "" {
 		return nil, nil, fmt.Errorf("to address is not valid")
 	}
@@ -468,14 +477,14 @@ func (s *FSM) reclaimResource(ctx context.Context, wCreds *walletCreds, toAddres
 
 	s.logger.Infow(
 		"reclaim resource",
-		"from", wCreds.Address,
+		"from", from.address,
 		"to", toAddress,
 		"amount", amount,
 		"resource", resourceType.String(),
 		"hash", s.transfer.TxHash.String,
 	)
 
-	tx, err := s.tron.Node().UnDelegateResource(wCreds.Address, toAddress, resourceType, amount)
+	tx, err := s.tron.Node().UnDelegateResource(from.address, toAddress, resourceType, amount)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -484,14 +493,14 @@ func (s *FSM) reclaimResource(ctx context.Context, wCreds *walletCreds, toAddres
 		return nil, nil, fmt.Errorf("create reclaim tx error: %s", string(tx.Result.Message))
 	}
 
-	if err := s.tron.SignTransaction(tx.GetTransaction(), wCreds.PrivateKey); err != nil {
-		return nil, nil, fmt.Errorf("sign transaction: %w", err)
+	if err := s.signTx(ctx, sctx, from, tx); err != nil {
+		return nil, nil, err
 	}
 
 	reclaimData := &reclaimStateData{
 		TxHash:      common.Bytes2Hex(tx.Txid),
 		Amount:      amount,
-		FromAddress: wCreds.Address,
+		FromAddress: from.address,
 		ToAddress:   toAddress,
 	}
 

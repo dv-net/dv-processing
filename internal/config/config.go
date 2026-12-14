@@ -41,6 +41,7 @@ type Config struct {
 	}
 	UseCacheForWallets bool    `yaml:"use_cache_for_wallets" json:"use_cache_for_wallets" usage:"allows to use cache for wallets. this option is experimental" default:"true" example:"true / false"`
 	Updater            Updater `yaml:"updater"`
+	Signer             Signer  `yaml:"signer"`
 }
 
 func (c Config) IsEnabledSeedEncryption() bool { return true }

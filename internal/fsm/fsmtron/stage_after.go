@@ -14,7 +14,9 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"github.com/dv-net/dv-processing/internal/constants"
+	"github.com/dv-net/dv-processing/internal/fsm/signctx"
 	"github.com/dv-net/dv-processing/internal/models"
+	"github.com/dv-net/dv-processing/internal/signer"
 	"github.com/dv-net/dv-processing/internal/workflow"
 	"github.com/dv-net/dv-processing/pkg/retry"
 	"github.com/dv-net/dv-processing/pkg/utils"
@@ -184,11 +186,12 @@ func (s *FSM) reclaimResources(ctx context.Context, wf *workflow.Workflow, _ *wo
 				return fmt.Errorf("get processing wallet: %w", err)
 			}
 
-			// get wallet creds
-			wcreds, err := s.getWalletCreds(egCtx, s.transfer.OwnerID, uint32(processingWallet.Sequence)) //nolint:gosec
+			sctx, err := signctx.ToOwned(egCtx, s.bs.Wallets(), s.transfer, wconstants.BlockchainTypeTron, signer.PurposeResourceReclaim, delegatedData.ToAddress)
 			if err != nil {
-				return fmt.Errorf("get wallet creds: %w", err)
+				return fmt.Errorf("reclaim sign context: %w", err)
 			}
+
+			from := newSender(processingWallet.Address, processingWallet.Sequence)
 
 			for _, frozenResource := range frozenResources {
 				if frozenResource.DelegateTo != delegatedData.ToAddress {
@@ -211,7 +214,7 @@ func (s *FSM) reclaimResources(ctx context.Context, wf *workflow.Workflow, _ *wo
 					retry.WithMaxAttempts(5),
 					retry.WithDelay(time.Second*3),
 				).Do(func() error {
-					tx, reclaimData, err = s.reclaimResource(egCtx, wcreds, delegatedData.ToAddress, frozenResource.Amount, resourceType)
+					tx, reclaimData, err = s.reclaimResource(egCtx, sctx, from, delegatedData.ToAddress, frozenResource.Amount, resourceType)
 					if err != nil {
 						if !strings.Contains(err.Error(), "account resource insufficient") {
 							return fmt.Errorf("%w: %w", err, retry.ErrExit)

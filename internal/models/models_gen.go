@@ -84,6 +84,48 @@ type Owner struct {
 	OtpData      pgtype.Text        `db:"otp_data" json:"otp_data"`
 }
 
+type OwnerAccountKey struct {
+	OwnerID     uuid.UUID          `db:"owner_id" json:"owner_id"`
+	Chain       string             `db:"chain" json:"chain"`
+	AddressType string             `db:"address_type" json:"address_type"`
+	Path        string             `db:"path" json:"path"`
+	PublicKey   []byte             `db:"public_key" json:"public_key"`
+	ChainCode   []byte             `db:"chain_code" json:"chain_code"`
+	KeyID       pgtype.Text        `db:"key_id" json:"key_id"`
+	Signature   []byte             `db:"signature" json:"signature"`
+	CreatedAt   pgtype.Timestamptz `db:"created_at" json:"created_at"`
+}
+
+type OwnerColdList struct {
+	OwnerID    uuid.UUID          `db:"owner_id" json:"owner_id"`
+	Chain      string             `db:"chain" json:"chain"`
+	Version    int64              `db:"version" json:"version"`
+	ActiveFrom pgtype.Timestamptz `db:"active_from" json:"active_from"`
+	Addresses  []string           `db:"addresses" json:"addresses"`
+	List       []byte             `db:"list" json:"list"`
+	UpdatedAt  pgtype.Timestamptz `db:"updated_at" json:"updated_at"`
+}
+
+type OwnerReservation struct {
+	ID         uuid.UUID          `db:"id" json:"id"`
+	ClientID   uuid.UUID          `db:"client_id" json:"client_id"`
+	ExternalID string             `db:"external_id" json:"external_id"`
+	ExpiresAt  pgtype.Timestamptz `db:"expires_at" json:"expires_at"`
+	CreatedAt  pgtype.Timestamptz `db:"created_at" json:"created_at"`
+}
+
+type OwnerSequence struct {
+	OwnerID      uuid.UUID                 `db:"owner_id" json:"owner_id"`
+	Blockchain   wconstants.BlockchainType `db:"blockchain" json:"blockchain"`
+	NextSequence int32                     `db:"next_sequence" json:"next_sequence"`
+}
+
+type OwnerSignerKey struct {
+	OwnerID   uuid.UUID          `db:"owner_id" json:"owner_id"`
+	KeyID     string             `db:"key_id" json:"key_id"`
+	CreatedAt pgtype.Timestamptz `db:"created_at" json:"created_at"`
+}
+
 type ProcessedBlock struct {
 	Blockchain wconstants.BlockchainType `db:"blockchain" json:"blockchain"`
 	Number     int64                     `db:"number" json:"number"`
@@ -224,6 +266,12 @@ type TransferTransaction struct {
 	Step              string                     `db:"step" json:"step"`
 	CreatedAt         pgtype.Timestamptz         `db:"created_at" json:"created_at"`
 	UpdatedAt         pgtype.Timestamptz         `db:"updated_at" json:"updated_at"`
+}
+
+type WalletSequence struct {
+	OwnerID    uuid.UUID                 `db:"owner_id" json:"owner_id"`
+	Blockchain wconstants.BlockchainType `db:"blockchain" json:"blockchain"`
+	Sequence   int32                     `db:"sequence" json:"sequence"`
 }
 
 type Webhook struct {

@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/dv-net/dv-processing/internal/models"
+	"github.com/dv-net/dv-processing/internal/signer"
 	"github.com/dv-net/dv-processing/internal/store/repos"
 	"github.com/dv-net/dv-processing/internal/store/storecmn"
 	"github.com/dv-net/dv-processing/rpccode"
@@ -71,15 +72,40 @@ func (s *Service) ExecuteNow(ctx context.Context, ownerID uuid.UUID, requestID s
 		return nil, fmt.Errorf("invalid totp format: %w", rpccode.GetErrorByCode(rpccode.RPCCodeTwoFactorInvalid))
 	}
 
-	if err := s.ownersSvc.ValidateTwoFactorToken(ctx, ownerID, totp); err != nil {
-		return nil, fmt.Errorf("%w: %s", rpccode.GetErrorByCode(rpccode.RPCCodeTwoFactorInvalid), err.Error())
-	}
-
-	transfer, err := s.store.Transfers().ExecuteNow(ctx, ownerID, requestID)
+	sf, err := s.signer.SecondFactor(ctx, ownerID)
 	if err != nil {
-		return nil, convertScheduleError(err)
+		return nil, fmt.Errorf("signer of owner: %w", err)
 	}
+	return s.executeNowInSigner(ctx, sf, ownerID, requestID, totp)
+}
 
+// executeNowInSigner approves the scheduled transfer in dv-signer with the code and makes
+// it due in one db transaction: a refused code leaves it scheduled.
+func (s *Service) executeNowInSigner(ctx context.Context, sf signer.SecondFactor, ownerID uuid.UUID, requestID, code string) (*models.Transfer, error) {
+	var transfer *models.Transfer
+	err := pgx.BeginTxFunc(ctx, s.store.PSQLConn(), pgx.TxOptions{}, func(tx pgx.Tx) error {
+		var err error
+		transfer, err = s.store.Transfers(repos.WithTx(tx)).ExecuteNow(ctx, ownerID, requestID)
+		if err != nil {
+			return convertScheduleError(err)
+		}
+		if len(transfer.FromAddresses) != 1 || len(transfer.ToAddresses) != 1 || !transfer.Amount.Valid {
+			return fmt.Errorf("transfer %s can not be approved in dv-signer: one sender, one recipient and an amount are required", transfer.ID)
+		}
+		return s.approve(ctx, approval{
+			sf:         sf,
+			ownerID:    ownerID,
+			blockchain: transfer.Blockchain,
+			from:       transfer.FromAddresses[0],
+			to:         transfer.ToAddresses[0],
+			asset:      transfer.AssetIdentifier,
+			amount:     transfer.Amount.Decimal,
+			code:       code,
+		}, transfer.ID)
+	})
+	if err != nil {
+		return nil, err
+	}
 	return transfer, nil
 }
 

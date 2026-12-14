@@ -1,6 +1,7 @@
 package bch
 
 import (
+	"bytes"
 	"encoding/hex"
 	"fmt"
 	"strings"
@@ -38,15 +39,6 @@ func NewTxBuilder(chainParams *chaincfg.Params) *TxBuilder {
 	return &TxBuilder{
 		tx:          wire.NewMsgTx(wire.TxVersion),
 		chainParams: chainParams,
-	}
-}
-
-func NewTransactionFromBuilder(builder *TxBuilder) *TxBuilder {
-	return &TxBuilder{
-		tx:          builder.tx.Copy(),
-		chainParams: builder.chainParams,
-		Inputs:      builder.Inputs,
-		outputs:     builder.outputs,
 	}
 }
 
@@ -198,26 +190,84 @@ func (s *TxBuilder) CalculateTxSize(feePerByte decimal.Decimal) CalculateTxSizeD
 	return res
 }
 
-// EmulateTxSize calculates the size of the transaction and the fee for it.
-func (s *TxBuilder) EmulateTxSize(feePerByte decimal.Decimal) (CalculateTxSizeData, error) {
-	// emulate transaction
-	clonedTx1 := NewTransactionFromBuilder(s)
+// schnorrSigLen is the length of a BCH Schnorr signature with the sighash byte:
+// SignatureScript signs P2PKH inputs with Schnorr.
+const schnorrSigLen = 65
 
-	if err := clonedTx1.SignTx(); err != nil {
-		return CalculateTxSizeData{}, fmt.Errorf("sign cloned transaction 1: %w", err)
+// compressedPubKeyLen is the length of a compressed public key.
+const compressedPubKeyLen = 33
+
+// EstimateTxSize calculates the size of the transaction and the fee for it as if every input
+// were signed. The transaction is not signed: keys stay in the signer.
+func (s *TxBuilder) EstimateTxSize(feePerByte decimal.Decimal) (CalculateTxSizeData, error) {
+	tx := s.tx.Copy()
+	for i, input := range s.Inputs {
+		pkScript, err := hex.DecodeString(input.PkScript)
+		if err != nil {
+			return CalculateTxSizeData{}, fmt.Errorf("decode pk script of input %d: %w", i, err)
+		}
+
+		if txscript.GetScriptClass(pkScript) != txscript.PubKeyHashTy {
+			return CalculateTxSizeData{}, fmt.Errorf("input %d: unsupported pk script %x", i, pkScript)
+		}
+
+		script, err := txscript.NewScriptBuilder().
+			AddData(make([]byte, schnorrSigLen)).
+			AddData(make([]byte, compressedPubKeyLen)).
+			Script()
+		if err != nil {
+			return CalculateTxSizeData{}, err
+		}
+		tx.TxIn[i].SignatureScript = script
 	}
 
-	// calculate transaction size
-	txSizeData := clonedTx1.CalculateTxSize(feePerByte)
+	return (&TxBuilder{tx: tx, chainParams: s.chainParams}).CalculateTxSize(feePerByte), nil
+}
 
-	// emulate second transaction with the fee
-	clonedTx2 := NewTransactionFromBuilder(s)
-
-	// add output with the fee to the second transaction and sign it
-	clonedTx2.MsgTx().TxOut[0].Value -= txSizeData.TotalFee.IntPart()
-	if err := clonedTx2.SignTx(); err != nil {
-		return CalculateTxSizeData{}, fmt.Errorf("sign cloned transaction 2: %w", err)
+// NewTxBuilderFromTx wraps a transaction built by another TxBuilder (and serialized),
+// with the inputs in the order of tx.TxIn. It is used by the signer to sign the transaction.
+func NewTxBuilderFromTx(chainParams *chaincfg.Params, tx *wire.MsgTx, inputs []TxInput) (*TxBuilder, error) {
+	if len(inputs) != len(tx.TxIn) {
+		return nil, fmt.Errorf("%d inputs for %d transaction inputs", len(inputs), len(tx.TxIn))
 	}
 
-	return clonedTx2.CalculateTxSize(feePerByte), nil
+	for i, input := range inputs {
+		h, err := chainhash.NewHashFromStr(input.Hash)
+		if err != nil {
+			return nil, fmt.Errorf("input %d: %w", i, err)
+		}
+
+		if tx.TxIn[i].PreviousOutPoint != *wire.NewOutPoint(h, input.Sequence) {
+			return nil, fmt.Errorf("input %d does not match the transaction input %s", i, tx.TxIn[i].PreviousOutPoint)
+		}
+	}
+
+	return &TxBuilder{tx: tx, chainParams: chainParams, Inputs: inputs}, nil
+}
+
+// SameUnsignedTx checks that signed is unsigned with only signature scripts and witnesses added.
+func SameUnsignedTx(unsigned, signed *wire.MsgTx) error {
+	if signed.Version != unsigned.Version || signed.LockTime != unsigned.LockTime {
+		return fmt.Errorf("version or lock time changed")
+	}
+
+	if len(signed.TxIn) != len(unsigned.TxIn) || len(signed.TxOut) != len(unsigned.TxOut) {
+		return fmt.Errorf("inputs or outputs changed")
+	}
+
+	for i := range unsigned.TxIn {
+		if signed.TxIn[i].PreviousOutPoint != unsigned.TxIn[i].PreviousOutPoint ||
+			signed.TxIn[i].Sequence != unsigned.TxIn[i].Sequence {
+			return fmt.Errorf("input %d changed", i)
+		}
+	}
+
+	for i := range unsigned.TxOut {
+		if signed.TxOut[i].Value != unsigned.TxOut[i].Value ||
+			!bytes.Equal(signed.TxOut[i].PkScript, unsigned.TxOut[i].PkScript) {
+			return fmt.Errorf("output %d changed", i)
+		}
+	}
+
+	return nil
 }

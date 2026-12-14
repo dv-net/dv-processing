@@ -9,10 +9,11 @@ import (
 	"github.com/dv-net/dv-processing/internal/constants"
 	"github.com/dv-net/dv-processing/internal/dispatcher"
 	"github.com/dv-net/dv-processing/internal/eproxy"
+	"github.com/dv-net/dv-processing/internal/fsm/signctx"
 	"github.com/dv-net/dv-processing/internal/services/baseservices"
 	"github.com/dv-net/dv-processing/internal/services/system"
+	"github.com/dv-net/dv-processing/internal/signer"
 	"github.com/dv-net/dv-processing/internal/store"
-	"github.com/dv-net/dv-processing/pkg/encryption"
 	"github.com/dv-net/dv-processing/pkg/postgres"
 	"github.com/dv-net/dv-processing/pkg/walletsdk"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/tron"
@@ -20,6 +21,7 @@ import (
 	"github.com/dv-net/mx/logger"
 	"github.com/fbsobreira/gotron-sdk/pkg/common"
 	"github.com/fbsobreira/gotron-sdk/pkg/proto/core"
+	"github.com/google/uuid"
 	"github.com/urfave/cli/v3"
 )
 
@@ -149,11 +151,6 @@ func tronReclaimResourceCMD() *cli.Command {
 				return fmt.Errorf("get processing wallet: %w", err)
 			}
 
-			owner, err := baseSvc.Owners().GetByID(appCtx, processingWallet.OwnerID)
-			if err != nil {
-				return fmt.Errorf("get owner: %w", err)
-			}
-
 			var resourceType core.ResourceCode
 			switch cl.String("type") {
 			case "bandwidth":
@@ -164,21 +161,42 @@ func tronReclaimResourceCMD() *cli.Command {
 				return fmt.Errorf("invalid resource type %s", cl.String("type"))
 			}
 
-			mnemonic := owner.Mnemonic
-			if conf.IsEnabledSeedEncryption() {
-				mnemonic, err = encryption.Decrypt(mnemonic, owner.ID.String())
-				if err != nil {
-					return fmt.Errorf("decrypt mnemonic: %w", err)
-				}
+			destination := cl.String("destination-address")
+
+			// the destination is normally the owner's hot wallet the resources were delegated to
+			ownedDestination, _, err := signctx.Owned(appCtx, baseSvc.Wallets(), processingWallet.OwnerID, wconstants.BlockchainTypeTron, destination)
+			if err != nil {
+				return fmt.Errorf("check destination: %w", err)
+			}
+
+			sctx := signer.Context{
+				OwnerID:          processingWallet.OwnerID,
+				RequestID:        "cli-reclaim-" + uuid.NewString(),
+				Purpose:          signer.PurposeResourceReclaim,
+				OwnedDestination: ownedDestination,
 			}
 
 			reclaimResourceParams := tron.ReclaimResourceParams{
 				FromAddress:  processingWallet.Address,
-				FromSequence: uint32(processingWallet.Sequence), //nolint:gosec
-				Mnemonic:     mnemonic,
-				PassPhrase:   owner.PassPhrase.String,
-				ToAddress:    cl.String("destination-address"),
+				ToAddress:    destination,
 				ResourceType: resourceType,
+				Sign: func(ctx context.Context, tx *core.Transaction) (*core.Transaction, error) {
+					signed, err := baseSvc.Signer().SignTron(ctx, signer.TronRequest{
+						Context:  sctx,
+						From:     processingWallet.Address,
+						Sequence: uint32(processingWallet.Sequence), //nolint:gosec
+						Tx:       tx,
+					})
+					if err != nil {
+						return nil, err
+					}
+
+					if err := signer.CheckSignedTron(tx, signed, processingWallet.Address); err != nil {
+						return nil, err
+					}
+
+					return signed, nil
+				},
 			}
 
 			l.Infow(

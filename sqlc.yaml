@@ -97,6 +97,16 @@ overrides:
           import: github.com/dv-net/dv-processing/pkg/walletsdk/wconstants
           type: BlockchainType
 
+      # Wallet sequences
+      - column: owner_sequences.blockchain
+        go_type:
+          import: github.com/dv-net/dv-processing/pkg/walletsdk/wconstants
+          type: BlockchainType
+      - column: wallet_sequences.blockchain
+        go_type:
+          import: github.com/dv-net/dv-processing/pkg/walletsdk/wconstants
+          type: BlockchainType
+
       # Processed blocks
       - column: processed_blocks.blockchain
         go_type:

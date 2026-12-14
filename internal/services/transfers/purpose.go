@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgtype"
+	"github.com/samber/lo"
 	"github.com/shopspring/decimal"
 
 	"github.com/dv-net/dv-processing/internal/constants"
@@ -95,6 +96,10 @@ func (s *Service) prepareRefund(ctx context.Context, req *CreateTransferRequest)
 		)
 	}
 
+	if err := s.checkSignerRefund(ctx, req, senders); err != nil {
+		return err
+	}
+
 	executeAfter := now.Add(s.config.Transfers.RefundCooldown)
 	req.executeAfter = &executeAfter
 
@@ -113,16 +118,18 @@ func isRefundSender(blockchain wconstants.BlockchainType, senders []string, addr
 	return false
 }
 
-// validateTOTP validates the owner's TOTP code
+// validateTOTP requires a TOTP code. dv-signer checks it when the transfer is created
+// (ApproveWithdrawal with the transfer id).
 func (s *Service) validateTOTP(ctx context.Context, req *CreateTransferRequest) error {
 	if req.TOTP == "" {
 		return rpccode.GetErrorByCode(rpccode.RPCCodeTwoFactorRequired)
 	}
 
-	if err := s.ownersSvc.ValidateTwoFactorToken(ctx, req.OwnerID, req.TOTP); err != nil {
-		return fmt.Errorf("%w: %s", rpccode.GetErrorByCode(rpccode.RPCCodeTwoFactorInvalid), err.Error())
+	sf, err := s.signer.SecondFactor(ctx, req.OwnerID)
+	if err != nil {
+		return fmt.Errorf("signer of owner: %w", err)
 	}
-
+	req.secondFactor = sf
 	return nil
 }
 
@@ -321,4 +328,31 @@ func (s *Service) CheckRefund(ctx context.Context, req CreateTransferRequest) (*
 		FeeShortage:        req.refundFeeShortage,
 		ActivationRequired: req.refundActivationRequired,
 	}, nil
+}
+
+// checkSignerRefund refuses a BTC-like refund without TOTP that dv-signer would not
+// sign: it proves the sender by the deposit, so the deposit must come from one address
+// and its output must still be unspent (the refund spends it). EVM and Tron refunds are
+// rate limited by dv-signer instead: they wait for a free slot.
+func (s *Service) checkSignerRefund(ctx context.Context, req *CreateTransferRequest, senders []string) error {
+	if !req.Blockchain.IsBitcoinLike() {
+		return nil
+	}
+
+	if unique := lo.Uniq(senders); len(unique) != 1 {
+		return fmt.Errorf("deposit %s was sent from %d addresses, refund it with TOTP: %w",
+			*req.SourceTxHash, len(unique), rpccode.GetErrorByCode(rpccode.RPCCodeTwoFactorRequired))
+	}
+
+	utxos, err := s.eproxySvc.GetUTXO(ctx, req.Blockchain, req.FromAddresses[0])
+	if err != nil {
+		return fmt.Errorf("get utxo of %s: %w", req.FromAddresses[0], err)
+	}
+	for _, u := range utxos {
+		if strings.EqualFold(u.GetTxHash(), *req.SourceTxHash) {
+			return nil
+		}
+	}
+	return fmt.Errorf("deposit %s is already spent from %s, refund it with TOTP: %w",
+		*req.SourceTxHash, req.FromAddresses[0], rpccode.GetErrorByCode(rpccode.RPCCodeTwoFactorRequired))
 }

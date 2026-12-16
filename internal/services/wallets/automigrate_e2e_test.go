@@ -6,6 +6,7 @@ import (
 	"crypto/sha1" //nolint:gosec // RFC 6238
 	"encoding/base32"
 	"encoding/binary"
+	"errors"
 	"fmt"
 	"os"
 	"sync"
@@ -212,34 +213,77 @@ func TestE2EAutoMigration(t *testing.T) {
 			require.Equal(t, v0+1, version())
 		})
 
-		t.Run("several chain families are refused before the code is checked", func(t *testing.T) {
+		const tron = "TR7NHqjeKQxGTCi8q8ZY4pL8otSzgjLj6t"
+		batchSupported := true
+
+		t.Run("one code only removes cold wallets of several chain families", func(t *testing.T) {
+			// adding needs a code per family
+			require.NoError(t, svc.Cold().BatchAttachColdWallets(ctx, good, []wallets.ColdWalletsOfBlockchain{
+				{Blockchain: wconstants.BlockchainTypeTron, Addresses: []string{tron}},
+			}, nextCode()))
+			require.Equal(t, []string{tron}, cold(wconstants.BlockchainTypeTron))
+			require.Equal(t, v0+1, version(), "another family")
+
 			next := nextCode()
 			err := svc.Cold().BatchAttachColdWallets(ctx, good, []wallets.ColdWalletsOfBlockchain{
-				{Blockchain: wconstants.BlockchainTypeEthereum},
-				{Blockchain: wconstants.BlockchainTypeTron},
+				{Blockchain: wconstants.BlockchainTypeBinanceSmartChain, Addresses: []string{bsc, "0xdddddddddddddddddddddddddddddddddddddddd"}},
+				{Blockchain: wconstants.BlockchainTypeTron, Addresses: []string{tron}},
 			}, next)
-			require.ErrorIs(t, err, wallets.ErrColdChainFamilies)
-			require.Equal(t, []string{eth}, cold(wconstants.BlockchainTypeEthereum))
+			if errors.Is(err, signer.ErrColdBatchUnsupported) {
+				// dv-signer before 0.0.1-RC03: nothing changes and the code stays usable
+				batchSupported = false
+				require.Equal(t, []string{bsc}, cold(wconstants.BlockchainTypeBinanceSmartChain))
+				require.NoError(t, svc.Cold().BatchAttachColdWallets(ctx, good, []wallets.ColdWalletsOfBlockchain{
+					{Blockchain: wconstants.BlockchainTypeBinanceSmartChain},
+				}, next))
+				require.Empty(t, cold(wconstants.BlockchainTypeBinanceSmartChain))
+				require.Equal(t, v0+2, version())
+				return
+			}
+			require.ErrorIs(t, err, signer.ErrColdBatchAdds)
+			require.Equal(t, []string{bsc}, cold(wconstants.BlockchainTypeBinanceSmartChain), "a refused batch changes nothing")
+			require.Equal(t, v0+1, version())
 
-			// the code is still good
+			// removing from both families with the same code: it was not consumed
 			require.NoError(t, svc.Cold().BatchAttachColdWallets(ctx, good, []wallets.ColdWalletsOfBlockchain{
 				{Blockchain: wconstants.BlockchainTypeBinanceSmartChain},
+				{Blockchain: wconstants.BlockchainTypeTron},
 			}, next))
 			require.Empty(t, cold(wconstants.BlockchainTypeBinanceSmartChain))
 			require.Equal(t, []string{eth}, cold(wconstants.BlockchainTypeEthereum), "other blockchains stay")
+			require.Empty(t, cold(wconstants.BlockchainTypeTron))
 			require.Equal(t, v0+2, version())
+			tl, err := svc.ColdList(ctx, good, wconstants.BlockchainTypeTron)
+			require.NoError(t, err)
+			require.Empty(t, tl.Addresses)
+
+			// the code was consumed once for both families
+			err = svc.Cold().BatchAttachColdWallets(ctx, good, []wallets.ColdWalletsOfBlockchain{
+				{Blockchain: wconstants.BlockchainTypeTron},
+			}, next)
+			require.ErrorContains(t, err, "already used")
 		})
 
 		t.Run("the last cold wallet of the chain is removed", func(t *testing.T) {
-			require.NoError(t, svc.Cold().BatchAttachColdWallets(ctx, good, []wallets.ColdWalletsOfBlockchain{
+			items := []wallets.ColdWalletsOfBlockchain{
 				{Blockchain: wconstants.BlockchainTypeEthereum},
 				{Blockchain: wconstants.BlockchainTypeArbitrum},
-			}, nextCode()))
+			}
+			if batchSupported {
+				items = append(items, wallets.ColdWalletsOfBlockchain{Blockchain: wconstants.BlockchainTypeTron})
+			}
+			require.NoError(t, svc.Cold().BatchAttachColdWallets(ctx, good, items, nextCode()))
 			require.Empty(t, cold(wconstants.BlockchainTypeEthereum))
 			require.Equal(t, v0+3, version())
 			list, err := svc.ColdList(ctx, good, wconstants.BlockchainTypeEthereum)
 			require.NoError(t, err)
 			require.Empty(t, list.Addresses)
+			if batchSupported {
+				require.Empty(t, cold(wconstants.BlockchainTypeTron))
+				tl, err := svc.ColdList(ctx, good, wconstants.BlockchainTypeTron)
+				require.NoError(t, err)
+				require.Empty(t, tl.Addresses)
+			}
 		})
 	})
 

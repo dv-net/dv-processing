@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 
 	"github.com/dv-net/dv-processing/internal/models"
 	"github.com/dv-net/dv-processing/internal/signer"
@@ -90,20 +91,18 @@ type ColdWalletsOfBlockchain struct {
 	Addresses  []string
 }
 
-// ErrColdChainFamilies: one request may not change cold wallets of several dv-signer
-// chain families, because dv-signer accepts a TOTP code only once.
-var ErrColdChainFamilies = errors.New("cold wallets of several chain families can not be changed with one code: send each family (EVM, Tron, Bitcoin, ...) in a separate request")
-
 // ErrColdDuplicateBlockchain: a blockchain is given twice in one request.
 var ErrColdDuplicateBlockchain = errors.New("blockchain is given more than once")
 
 // BatchAttachColdWallets replaces the cold wallets of the owner in the blockchains of
 // items in one db transaction.
 //
-// All blockchains must belong to one dv-signer chain (all EVM blockchains share one):
-// dv-signer checks the code once and attests the new list of the chain (for EVM - the
-// cold wallets of all EVM blockchains of the owner) in the same db transaction, and the
-// signed list is stored for signing.
+// dv-signer checks the code once and attests the new lists of all touched dv-signer
+// chains (for EVM - the cold wallets of all EVM blockchains of the owner) in the same db
+// transaction, and the signed lists are stored for signing. Several chains (e.g. EVM and
+// Tron) may only lose cold wallets (signer.ErrColdBatchAdds otherwise) and need
+// dv-signer 0.0.1-RC03 or later (signer.ErrColdBatchUnsupported); a refused request
+// changes nothing.
 func (s *ColdWallets) BatchAttachColdWallets(ctx context.Context, ownerID uuid.UUID, items []ColdWalletsOfBlockchain, code string) error {
 	if ownerID == uuid.Nil {
 		return storecmn.ErrEmptyID
@@ -137,18 +136,21 @@ func (s *ColdWallets) BatchAttachColdWallets(ctx context.Context, ownerID uuid.U
 			}
 		}
 
-		return s.attest(ctx, tx, sf, ownerID, items[0].Blockchain, code)
+		blockchains := make([]wconstants.BlockchainType, 0, len(items))
+		for _, item := range items {
+			blockchains = append(blockchains, item.Blockchain)
+		}
+		return s.attest(ctx, tx, sf, ownerID, blockchains, code)
 	})
 }
 
-// ValidateColdItems checks that items are not empty, have valid blockchains without
-// repeats and belong to one dv-signer chain.
+// ValidateColdItems checks that items are not empty and have valid blockchains without
+// repeats.
 func ValidateColdItems(items []ColdWalletsOfBlockchain) error {
 	if len(items) == 0 {
 		return errors.New("no blockchains to update")
 	}
 	seen := make(map[wconstants.BlockchainType]struct{}, len(items))
-	chain := signer.ColdListChain(items[0].Blockchain)
 	for _, item := range items {
 		if !item.Blockchain.Valid() {
 			return fmt.Errorf("invalid blockchain: %s", item.Blockchain)
@@ -157,47 +159,70 @@ func ValidateColdItems(items []ColdWalletsOfBlockchain) error {
 			return fmt.Errorf("%w: %s", ErrColdDuplicateBlockchain, item.Blockchain)
 		}
 		seen[item.Blockchain] = struct{}{}
-		if signer.ColdListChain(item.Blockchain) != chain {
-			return fmt.Errorf("%w (%s and %s)", ErrColdChainFamilies, items[0].Blockchain, item.Blockchain)
-		}
 	}
 	return nil
 }
 
-// attest attests the owner's cold wallets of the dv-signer chain of the blockchain and
-// stores the signed list. If the commit fails afterwards, dv-signer has a newer version
-// than processing: the stale list is refused until the cold wallets are saved again.
-func (s *ColdWallets) attest(ctx context.Context, tx pgx.Tx, sf signer.SecondFactor, ownerID uuid.UUID, blockchain wconstants.BlockchainType, code string) error {
-	chain := signer.ColdListChain(blockchain)
-
+// attest attests the owner's cold wallets of the dv-signer chains of the blockchains
+// with one code and stores the signed lists. If the commit fails afterwards, dv-signer
+// has newer versions than processing: a stale list is refused until the cold wallets of
+// its chain are saved again.
+func (s *ColdWallets) attest(ctx context.Context, tx pgx.Tx, sf signer.SecondFactor, ownerID uuid.UUID, blockchains []wconstants.BlockchainType, code string) error {
 	all, err := s.store.Wallets().Cold(repos.WithTx(tx)).GetAllByOwnerID(ctx, ownerID)
 	if err != nil {
 		return fmt.Errorf("get cold wallets: %w", err)
 	}
-	addresses := make([]string, 0, len(all))
-	for _, w := range all {
-		if signer.ColdListChain(w.Blockchain) == chain {
-			addresses = append(addresses, w.Address)
+
+	// one list per dv-signer chain, in the order of the blockchains
+	var lists []signer.ColdWallets
+	var chains []string
+	for _, b := range blockchains {
+		chain := signer.ColdListChain(b)
+		if slices.Contains(chains, chain) {
+			continue
+		}
+		addresses := make([]string, 0, len(all))
+		for _, w := range all {
+			if signer.ColdListChain(w.Blockchain) == chain {
+				addresses = append(addresses, w.Address)
+			}
+		}
+		chains = append(chains, chain)
+		lists = append(lists, signer.ColdWallets{Blockchain: b, Addresses: addresses})
+	}
+	if len(lists) > 1 {
+		// dv-signer checks against the current lists that several chains only lose addresses
+		for i := range lists {
+			row, err := s.store.Wallets().Common(repos.WithTx(tx)).GetColdList(ctx, repo_wallets.GetColdListParams{OwnerID: ownerID, Chain: chains[i]})
+			if errors.Is(err, pgx.ErrNoRows) {
+				continue
+			}
+			if err != nil {
+				return fmt.Errorf("get cold list of %s: %w", chains[i], err)
+			}
+			lists[i].Current = row.List
 		}
 	}
 
-	list, err := sf.AttestColdWallets(ctx, blockchain, addresses, code)
+	attested, err := sf.AttestColdWalletsBatch(ctx, lists, code)
 	if err != nil {
 		return fmt.Errorf("attest cold wallets in dv-signer: %w", err)
 	}
 
-	if list.Version > math.MaxInt64 {
-		return fmt.Errorf("cold list version %d is out of range", list.Version)
-	}
-	if err := s.store.Wallets().Common(repos.WithTx(tx)).SaveColdList(ctx, repo_wallets.SaveColdListParams{
-		OwnerID:    ownerID,
-		Chain:      chain,
-		Version:    int64(list.Version),
-		ActiveFrom: pgtype.Timestamptz{Time: list.ActiveFrom, Valid: true},
-		Addresses:  list.Addresses,
-		List:       list.Raw,
-	}); err != nil {
-		return fmt.Errorf("save cold list: %w", err)
+	for i, list := range attested {
+		if list.Version > math.MaxInt64 {
+			return fmt.Errorf("cold list version %d is out of range", list.Version)
+		}
+		if err := s.store.Wallets().Common(repos.WithTx(tx)).SaveColdList(ctx, repo_wallets.SaveColdListParams{
+			OwnerID:    ownerID,
+			Chain:      chains[i],
+			Version:    int64(list.Version),
+			ActiveFrom: pgtype.Timestamptz{Time: list.ActiveFrom, Valid: true},
+			Addresses:  list.Addresses,
+			List:       list.Raw,
+		}); err != nil {
+			return fmt.Errorf("save cold list of %s: %w", chains[i], err)
+		}
 	}
 
 	return nil

@@ -15,6 +15,7 @@ import (
 	"github.com/dv-net/dv-processing/internal/services/baseservices"
 	"github.com/dv-net/dv-processing/internal/services/owners"
 	"github.com/dv-net/dv-processing/internal/services/wallets"
+	"github.com/dv-net/dv-processing/internal/signer"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/btc"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/ltc"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/wconstants"
@@ -301,6 +302,12 @@ func (s *walletsServer) AttachOwnerColdWallets(ctx context.Context, request *con
 
 	// dv-signer checks the code when it attests the new list
 	if err := s.bs.Wallets().Cold().BatchAttachColdWallets(ctx, owner.ID, items, otp); err != nil {
+		if errors.Is(err, signer.ErrColdBatchUnsupported) {
+			return nil, connect.NewError(connect.CodeFailedPrecondition, err)
+		}
+		if errors.Is(err, signer.ErrColdBatchAdds) {
+			return nil, connect.NewError(connect.CodeInvalidArgument, err)
+		}
 		return nil, serviceError(connect.CodeInternal, fmt.Errorf("batch create cold wallets: %w", owners.TOTPError(err)))
 	}
 

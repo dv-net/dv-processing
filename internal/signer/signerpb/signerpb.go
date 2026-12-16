@@ -175,7 +175,7 @@ func ColdList(identity ed25519.PublicKey, chain string, cl *signerv1.ColdWalletL
 		Chain:      chain,
 		Version:    cl.GetVersion(),
 		ActiveFrom: time.Unix(cl.GetActiveFrom(), 0),
-		Addresses:  cl.GetAddresses(),
+		Addresses:  append([]string{}, cl.GetAddresses()...),
 		Raw:        raw,
 	}, nil
 }

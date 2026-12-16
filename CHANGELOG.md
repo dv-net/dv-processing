@@ -22,6 +22,7 @@ and this project adheres to [Semantic Versioning]https://semver.org/spec/v2.0.0.
 - feat: `AttachOwnerColdWallets` takes several blockchains in `items` with one TOTP code: they are saved in one transaction and attested by dv-signer once. All blockchains of a request must be of one family (all EVM blockchains are one, every other blockchain is its own), since dv-signer accepts a code once; the single `blockchain` + `addresses` form still works
 - feat!: mnemonics and private keys are no longer returned over the API (rpc code `5006`), TOTP can not be disabled through processing (`5008`): both are done on the signer host
 - feat: rpc codes `3005`-`3008`, `4002`, `5006`-`5008`, see [rpccode/README.md](rpccode/README.md)
+- fix: removing the last cold wallet of a chain family (all EVM blockchains, or Tron, Bitcoin, ...) failed with `null value in column "addresses" of relation "owner_cold_lists"`: an empty list is stored as an empty array
 - fix: two concurrent wallet creations could get the same sequence, i.e. the same address: sequences are allocated and registered in the database
 - fix: bump Go to 1.27.5, go-ethereum to 1.17.10 and golang.org/x/crypto to 0.60.0
 

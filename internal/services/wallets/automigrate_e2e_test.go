@@ -229,6 +229,18 @@ func TestE2EAutoMigration(t *testing.T) {
 			require.Equal(t, []string{eth}, cold(wconstants.BlockchainTypeEthereum), "other blockchains stay")
 			require.Equal(t, v0+2, version())
 		})
+
+		t.Run("the last cold wallet of the chain is removed", func(t *testing.T) {
+			require.NoError(t, svc.Cold().BatchAttachColdWallets(ctx, good, []wallets.ColdWalletsOfBlockchain{
+				{Blockchain: wconstants.BlockchainTypeEthereum},
+				{Blockchain: wconstants.BlockchainTypeArbitrum},
+			}, nextCode()))
+			require.Empty(t, cold(wconstants.BlockchainTypeEthereum))
+			require.Equal(t, v0+3, version())
+			list, err := svc.ColdList(ctx, good, wconstants.BlockchainTypeEthereum)
+			require.NoError(t, err)
+			require.Empty(t, list.Addresses)
+		})
 	})
 
 	t.Run("an owner whose wallet does not derive stays unlinked", func(t *testing.T) {

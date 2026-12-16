@@ -10,6 +10,7 @@ import (
 	"connectrpc.com/connect"
 	signerv1 "github.com/dv-net/dv-signer/api/signer/v1"
 	"github.com/google/uuid"
+	"google.golang.org/protobuf/proto"
 
 	"github.com/dv-net/dv-processing/internal/signer"
 	"github.com/dv-net/dv-processing/internal/signer/signerpb"
@@ -168,4 +169,67 @@ func (f *secondFactor) AttestColdWallets(ctx context.Context, blockchain wconsta
 		return nil, errors.New("attest cold wallets: dv-signer returned a list of another key or chain")
 	}
 	return signerpb.ColdList(f.s.identity, signer.ColdListChain(blockchain), cl)
+}
+
+func (f *secondFactor) AttestColdWalletsBatch(ctx context.Context, lists []signer.ColdWallets, code string) ([]*signer.ColdList, error) {
+	if len(lists) == 0 {
+		return nil, errors.New("attest cold wallets: no lists")
+	}
+	if len(lists) == 1 {
+		// the single-chain RPC works with every dv-signer version
+		list, err := f.AttestColdWallets(ctx, lists[0].Blockchain, lists[0].Addresses, code)
+		if err != nil {
+			return nil, err
+		}
+		return []*signer.ColdList{list}, nil
+	}
+
+	req := &signerv1.AttestColdWalletsBatchRequest{KeyId: f.keyID, TotpCode: []byte(code)}
+	for _, l := range lists {
+		chain, err := signerpb.BlockchainChain(l.Blockchain)
+		if err != nil {
+			return nil, fmt.Errorf("attest cold wallets: %w", err)
+		}
+		item := &signerv1.ColdWallets{Chain: chain, Addresses: l.Addresses}
+		if l.Current != nil {
+			item.Current = new(signerv1.ColdWalletList)
+			if err := proto.Unmarshal(l.Current, item.Current); err != nil {
+				return nil, fmt.Errorf("attest cold wallets: decode the current %s list: %w", l.Blockchain, err)
+			}
+		}
+		req.Lists = append(req.Lists, item)
+	}
+
+	ctx, cancel := f.s.call(ctx)
+	defer cancel()
+
+	resp, err := f.s.client.AttestColdWalletsBatch(ctx, connect.NewRequest(req))
+	if connect.CodeOf(err) == connect.CodeUnimplemented {
+		return nil, fmt.Errorf("attest cold wallets: %w", signer.ErrColdBatchUnsupported)
+	}
+	if err != nil {
+		err = wrapError("attest cold wallets", err)
+		var pe *signer.PolicyError
+		if errors.As(err, &pe) && pe.Rule == signer.ColdListBatchAdds {
+			return nil, fmt.Errorf("%w: %w", signer.ErrColdBatchAdds, err)
+		}
+		return nil, err
+	}
+
+	got := resp.Msg.GetColdLists()
+	if len(got) != len(lists) {
+		return nil, fmt.Errorf("attest cold wallets: dv-signer returned %d lists for %d", len(got), len(lists))
+	}
+	out := make([]*signer.ColdList, 0, len(got))
+	for i, cl := range got {
+		if cl.GetKeyId() != f.keyID || cl.GetChain() != req.Lists[i].GetChain() {
+			return nil, errors.New("attest cold wallets: dv-signer returned a list of another key or chain")
+		}
+		list, err := signerpb.ColdList(f.s.identity, signer.ColdListChain(lists[i].Blockchain), cl)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, list)
+	}
+	return out, nil
 }

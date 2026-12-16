@@ -2,6 +2,7 @@ package signer
 
 import (
 	"context"
+	"errors"
 	"math/big"
 	"time"
 
@@ -31,7 +32,39 @@ type SecondFactor interface {
 	// AttestColdWallets replaces the cold wallet list of the dv-signer chain of the
 	// blockchain (ColdListChain) after checking the code and returns it signed.
 	AttestColdWallets(ctx context.Context, blockchain wconstants.BlockchainType, addresses []string, code string) (*ColdList, error)
+	// AttestColdWalletsBatch is AttestColdWallets for several dv-signer chains with one
+	// code: the code is checked once, all lists or none change. The lists are returned
+	// in the order of the request, each dv-signer chain at most once. Several chains
+	// may only remove addresses (each list carries Current): an added address fails
+	// with ErrColdBatchAdds. Several chains need dv-signer 0.0.1-RC03 or later, an older
+	// one fails with ErrColdBatchUnsupported.
+	AttestColdWalletsBatch(ctx context.Context, lists []ColdWallets, code string) ([]*ColdList, error)
 }
+
+// ColdWallets is the full new cold wallet list of the dv-signer chain of Blockchain
+// (ColdListChain): for EVM - the cold wallets of all EVM blockchains.
+type ColdWallets struct {
+	Blockchain wconstants.BlockchainType
+	Addresses  []string
+	// Current is the current list of the chain as dv-signer attested it (ColdList.Raw),
+	// nil if there is none. dv-signer needs it to check that a batch of several chains
+	// only removes addresses.
+	Current []byte
+}
+
+var (
+	// ErrColdBatchUnsupported: dv-signer attests one chain per code only.
+	ErrColdBatchUnsupported = errors.New("dv-signer can not change the cold wallets of several chain families (EVM, Tron, Bitcoin, ...) with one code: update dv-signer to 0.0.1-RC03 or later")
+	// ErrColdBatchAdds: one code may only remove cold wallets of several chain families.
+	ErrColdBatchAdds = errors.New("one code may only remove cold wallets of several chain families (EVM, Tron, Bitcoin, ...): add cold wallets with a code per family")
+)
+
+// Rules of cold list refusals by dv-signer.
+const (
+	ColdListBatchAdds    = "cold_list.batch_adds"
+	ColdListBatchCurrent = "cold_list.batch_current"
+	ColdListStaleVersion = "cold_list.stale_version"
+)
 
 // TOTPState is the TOTP state of a dv-signer key.
 type TOTPState int

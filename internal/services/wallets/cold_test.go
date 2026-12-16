@@ -23,10 +23,7 @@ func TestValidateColdItems(t *testing.T) {
 	require.ErrorIs(t, ValidateColdItems([]ColdWalletsOfBlockchain{
 		item(wconstants.BlockchainTypeEthereum), item(wconstants.BlockchainTypeEthereum),
 	}), ErrColdDuplicateBlockchain)
-	require.ErrorIs(t, ValidateColdItems([]ColdWalletsOfBlockchain{
-		item(wconstants.BlockchainTypeEthereum), item(wconstants.BlockchainTypeTron),
-	}), ErrColdChainFamilies)
-	require.ErrorIs(t, ValidateColdItems([]ColdWalletsOfBlockchain{
-		item(wconstants.BlockchainTypeBitcoin), item(wconstants.BlockchainTypeBitcoinCash),
-	}), ErrColdChainFamilies)
+	require.NoError(t, ValidateColdItems([]ColdWalletsOfBlockchain{
+		item(wconstants.BlockchainTypeEthereum), item(wconstants.BlockchainTypeTron), item(wconstants.BlockchainTypeBitcoin),
+	}), "several dv-signer chains are attested with one code")
 }

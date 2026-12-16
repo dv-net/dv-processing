@@ -1890,6 +1890,13 @@
           "items": {
             "type": "string"
           }
+        },
+        "items": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/processing.wallet.v1.ColdWalletsOfBlockchain"
+          }
         }
       }
     },
@@ -1939,6 +1946,20 @@
         },
         "total_used_energy": {
           "type": "string"
+        }
+      }
+    },
+    "processing.wallet.v1.ColdWalletsOfBlockchain": {
+      "type": "object",
+      "properties": {
+        "blockchain": {
+          "$ref": "#/definitions/processing.common.v1.Blockchain"
+        },
+        "addresses": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       }
     },

@@ -111,6 +111,12 @@ message AttachOwnerColdWalletsRequest {
   common.v1.Blockchain blockchain = 2;
   string totp = 3;
   repeated string addresses = 4;
+  repeated ColdWalletsOfBlockchain items = 5;
+}
+
+message ColdWalletsOfBlockchain {
+  common.v1.Blockchain blockchain = 1;
+  repeated string addresses = 2;
 }
 
 message AttachOwnerColdWalletsResponse {}

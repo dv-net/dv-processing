@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning]https://semver.org/spec/v2.0.0.
 - feat: `OwnerService.PrepareCreate` and `CreateRequest.sealed_mnemonic`: the client seals the mnemonic of a new owner for dv-signer, processing never sees it; `CreateRequest.mnemonic` is deprecated; `CreateResponse` returns `master_fingerprint`
 - feat: wallet addresses are derived from public account keys signed by dv-signer, so they are issued while dv-signer is locked
 - feat!: transfers from hot wallets to cold and processing wallets need the destination on the cold wallet list saved with TOTP
+- feat: `AttachOwnerColdWallets` takes several blockchains in `items` with one TOTP code: they are saved in one transaction and attested by dv-signer once. All blockchains of a request must be of one family (all EVM blockchains are one, every other blockchain is its own), since dv-signer accepts a code once; the single `blockchain` + `addresses` form still works
 - feat!: mnemonics and private keys are no longer returned over the API (rpc code `5006`), TOTP can not be disabled through processing (`5008`): both are done on the signer host
 - feat: rpc codes `3005`-`3008`, `4002`, `5006`-`5008`, see [rpccode/README.md](rpccode/README.md)
 - fix: two concurrent wallet creations could get the same sequence, i.e. the same address: sequences are allocated and registered in the database

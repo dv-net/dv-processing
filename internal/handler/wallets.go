@@ -281,8 +281,11 @@ func (s *walletsServer) AttachOwnerColdWallets(ctx context.Context, request *con
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("owner id undefined: %w", err))
 	}
 
-	blockchain, err := models.ConvertBlockchainType(request.Msg.GetBlockchain())
+	items, err := coldWalletItems(request.Msg)
 	if err != nil {
+		return nil, connect.NewError(connect.CodeInvalidArgument, err)
+	}
+	if err := wallets.ValidateColdItems(items); err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, err)
 	}
 
@@ -297,23 +300,36 @@ func (s *walletsServer) AttachOwnerColdWallets(ctx context.Context, request *con
 	}
 
 	// dv-signer checks the code when it attests the new list
-
-	batchParams := make([]wallets.CreateColdWalletParams, 0, len(request.Msg.GetAddresses()))
-	for _, address := range request.Msg.GetAddresses() {
-		params := wallets.CreateColdWalletParams{
-			Blockchain: blockchain,
-			Address:    address,
-			OwnerID:    owner.ID,
-		}
-
-		batchParams = append(batchParams, params)
-	}
-
-	if err := s.bs.Wallets().Cold().BatchAttachColdWallets(ctx, owner.ID, blockchain, batchParams, otp); err != nil {
+	if err := s.bs.Wallets().Cold().BatchAttachColdWallets(ctx, owner.ID, items, otp); err != nil {
 		return nil, serviceError(connect.CodeInternal, fmt.Errorf("batch create cold wallets: %w", owners.TOTPError(err)))
 	}
 
 	return connect.NewResponse(new(walletv1.AttachOwnerColdWalletsResponse)), nil
+}
+
+// coldWalletItems returns the blockchains of the request: items, or the single
+// blockchain and addresses of the older form.
+func coldWalletItems(msg *walletv1.AttachOwnerColdWalletsRequest) ([]wallets.ColdWalletsOfBlockchain, error) {
+	if len(msg.GetItems()) == 0 {
+		blockchain, err := models.ConvertBlockchainType(msg.GetBlockchain())
+		if err != nil {
+			return nil, err
+		}
+		return []wallets.ColdWalletsOfBlockchain{{Blockchain: blockchain, Addresses: msg.GetAddresses()}}, nil
+	}
+
+	if msg.GetBlockchain() != commonv1.Blockchain_BLOCKCHAIN_UNSPECIFIED || len(msg.GetAddresses()) > 0 {
+		return nil, errors.New("give either blockchain and addresses or items, not both")
+	}
+	items := make([]wallets.ColdWalletsOfBlockchain, 0, len(msg.GetItems()))
+	for _, item := range msg.GetItems() {
+		blockchain, err := models.ConvertBlockchainType(item.GetBlockchain())
+		if err != nil {
+			return nil, err
+		}
+		items = append(items, wallets.ColdWalletsOfBlockchain{Blockchain: blockchain, Addresses: item.GetAddresses()})
+	}
+	return items, nil
 }
 
 func (s *walletsServer) walletBlockchainAdditionalData(ctx context.Context, address string, blockchain wconstants.BlockchainType) (*walletv1.BlockchainAdditionalData, error) {

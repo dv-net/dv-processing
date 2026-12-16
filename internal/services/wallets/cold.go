@@ -84,24 +84,32 @@ func (s *ColdWallets) Create(ctx context.Context, params CreateColdWalletParams,
 	return newItem, nil
 }
 
-// BatchAttachColdWallets replaces the cold wallets of the owner in the blockchain.
+// ColdWalletsOfBlockchain is the full new list of cold wallets of one blockchain.
+type ColdWalletsOfBlockchain struct {
+	Blockchain wconstants.BlockchainType
+	Addresses  []string
+}
+
+// ErrColdChainFamilies: one request may not change cold wallets of several dv-signer
+// chain families, because dv-signer accepts a TOTP code only once.
+var ErrColdChainFamilies = errors.New("cold wallets of several chain families can not be changed with one code: send each family (EVM, Tron, Bitcoin, ...) in a separate request")
+
+// ErrColdDuplicateBlockchain: a blockchain is given twice in one request.
+var ErrColdDuplicateBlockchain = errors.New("blockchain is given more than once")
+
+// BatchAttachColdWallets replaces the cold wallets of the owner in the blockchains of
+// items in one db transaction.
 //
-// dv-signer checks the code: it attests the new list (for EVM - the cold wallets of all
-// EVM blockchains of the owner) in the same db transaction, and the signed list is
-// stored for signing.
-func (s *ColdWallets) BatchAttachColdWallets(
-	ctx context.Context,
-	ownerID uuid.UUID,
-	blockchain wconstants.BlockchainType,
-	params []CreateColdWalletParams,
-	code string,
-) error {
+// All blockchains must belong to one dv-signer chain (all EVM blockchains share one):
+// dv-signer checks the code once and attests the new list of the chain (for EVM - the
+// cold wallets of all EVM blockchains of the owner) in the same db transaction, and the
+// signed list is stored for signing.
+func (s *ColdWallets) BatchAttachColdWallets(ctx context.Context, ownerID uuid.UUID, items []ColdWalletsOfBlockchain, code string) error {
 	if ownerID == uuid.Nil {
 		return storecmn.ErrEmptyID
 	}
-
-	if !blockchain.Valid() {
-		return fmt.Errorf("invalid blockchain: %s", blockchain)
+	if err := ValidateColdItems(items); err != nil {
+		return err
 	}
 
 	sf, err := s.signer.SecondFactor(ctx, ownerID)
@@ -109,25 +117,51 @@ func (s *ColdWallets) BatchAttachColdWallets(
 		return fmt.Errorf("signer of owner: %w", err)
 	}
 
-	err = pgx.BeginTxFunc(ctx, s.store.PSQLConn(), pgx.TxOptions{}, func(tx pgx.Tx) error {
-		if err := s.DeleteAllByBlockchainAndOwnerID(ctx, DeleteAllColdWalletsParams{
-			OwnerID:    &ownerID,
-			Blockchain: &blockchain,
-		}, repos.WithTx(tx)); err != nil {
-			return fmt.Errorf("delete cold wallets: %w", err)
-		}
+	return pgx.BeginTxFunc(ctx, s.store.PSQLConn(), pgx.TxOptions{}, func(tx pgx.Tx) error {
+		for _, item := range items {
+			if err := s.DeleteAllByBlockchainAndOwnerID(ctx, DeleteAllColdWalletsParams{
+				OwnerID:    &ownerID,
+				Blockchain: &item.Blockchain,
+			}, repos.WithTx(tx)); err != nil {
+				return fmt.Errorf("delete cold wallets of %s: %w", item.Blockchain, err)
+			}
 
-		for _, param := range params {
-			_, err := s.Create(ctx, param, repos.WithTx(tx))
-			if err != nil {
-				return err
+			for _, address := range item.Addresses {
+				if _, err := s.Create(ctx, CreateColdWalletParams{
+					Blockchain: item.Blockchain,
+					Address:    address,
+					OwnerID:    ownerID,
+				}, repos.WithTx(tx)); err != nil {
+					return fmt.Errorf("create cold wallet %s of %s: %w", address, item.Blockchain, err)
+				}
 			}
 		}
 
-		return s.attest(ctx, tx, sf, ownerID, blockchain, code)
+		return s.attest(ctx, tx, sf, ownerID, items[0].Blockchain, code)
 	})
+}
 
-	return err
+// ValidateColdItems checks that items are not empty, have valid blockchains without
+// repeats and belong to one dv-signer chain.
+func ValidateColdItems(items []ColdWalletsOfBlockchain) error {
+	if len(items) == 0 {
+		return errors.New("no blockchains to update")
+	}
+	seen := make(map[wconstants.BlockchainType]struct{}, len(items))
+	chain := signer.ColdListChain(items[0].Blockchain)
+	for _, item := range items {
+		if !item.Blockchain.Valid() {
+			return fmt.Errorf("invalid blockchain: %s", item.Blockchain)
+		}
+		if _, ok := seen[item.Blockchain]; ok {
+			return fmt.Errorf("%w: %s", ErrColdDuplicateBlockchain, item.Blockchain)
+		}
+		seen[item.Blockchain] = struct{}{}
+		if signer.ColdListChain(item.Blockchain) != chain {
+			return fmt.Errorf("%w (%s and %s)", ErrColdChainFamilies, items[0].Blockchain, item.Blockchain)
+		}
+	}
+	return nil
 }
 
 // attest attests the owner's cold wallets of the dv-signer chain of the blockchain and

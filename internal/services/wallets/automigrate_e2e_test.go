@@ -2,7 +2,10 @@ package wallets_test
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha1" //nolint:gosec // RFC 6238
 	"encoding/base32"
+	"encoding/binary"
 	"fmt"
 	"os"
 	"sync"
@@ -160,6 +163,74 @@ func TestE2EAutoMigration(t *testing.T) {
 		require.Equal(t, signer.TOTPConfirmed, status.State)
 	})
 
+	t.Run("several EVM blockchains are attested with one code", func(t *testing.T) {
+		secret := base32.StdEncoding.EncodeToString([]byte(good.String()[:10]))
+		lastStep := time.Now().Unix() / 30
+		nextCode := func() string {
+			for time.Now().Unix()/30 < lastStep {
+				time.Sleep(time.Second)
+			}
+			c := totpCode(t, secret, lastStep)
+			lastStep++
+			return c
+		}
+		version := func() int64 {
+			list, err := svc.ColdList(ctx, good, wconstants.BlockchainTypeEthereum)
+			require.NoError(t, err)
+			return int64(list.Version) //nolint:gosec // test
+		}
+		cold := func(b wconstants.BlockchainType) []string {
+			var a []string
+			require.NoError(t, db.QueryRow(ctx, `select coalesce(array_agg(address order by address), '{}') from cold_wallets where owner_id = $1 and blockchain = $2`, good, b).Scan(&a))
+			return a
+		}
+		const (
+			eth = "0xaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+			bsc = "0xbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+			arb = "0xcccccccccccccccccccccccccccccccccccccccc"
+		)
+		v0 := version()
+
+		code := nextCode()
+		require.NoError(t, svc.Cold().BatchAttachColdWallets(ctx, good, []wallets.ColdWalletsOfBlockchain{
+			{Blockchain: wconstants.BlockchainTypeEthereum, Addresses: []string{eth}},
+			{Blockchain: wconstants.BlockchainTypeBinanceSmartChain, Addresses: []string{bsc}},
+			{Blockchain: wconstants.BlockchainTypeArbitrum, Addresses: []string{arb}},
+		}, code))
+		require.Equal(t, v0+1, version(), "one attestation")
+		require.Equal(t, []string{eth}, cold(wconstants.BlockchainTypeEthereum), "the old ethereum wallet is replaced")
+		list, err := svc.ColdList(ctx, good, wconstants.BlockchainTypeArbitrum)
+		require.NoError(t, err)
+		require.Equal(t, []string{eth, bsc, arb}, list.Addresses, "the list holds all EVM blockchains")
+
+		t.Run("the same code is refused and nothing changes", func(t *testing.T) {
+			err := svc.Cold().BatchAttachColdWallets(ctx, good, []wallets.ColdWalletsOfBlockchain{
+				{Blockchain: wconstants.BlockchainTypeEthereum},
+			}, code)
+			require.ErrorContains(t, err, "already used")
+			require.Equal(t, []string{eth}, cold(wconstants.BlockchainTypeEthereum))
+			require.Equal(t, v0+1, version())
+		})
+
+		t.Run("several chain families are refused before the code is checked", func(t *testing.T) {
+			next := nextCode()
+			err := svc.Cold().BatchAttachColdWallets(ctx, good, []wallets.ColdWalletsOfBlockchain{
+				{Blockchain: wconstants.BlockchainTypeEthereum},
+				{Blockchain: wconstants.BlockchainTypeTron},
+			}, next)
+			require.ErrorIs(t, err, wallets.ErrColdChainFamilies)
+			require.Equal(t, []string{eth}, cold(wconstants.BlockchainTypeEthereum))
+
+			// the code is still good
+			require.NoError(t, svc.Cold().BatchAttachColdWallets(ctx, good, []wallets.ColdWalletsOfBlockchain{
+				{Blockchain: wconstants.BlockchainTypeBinanceSmartChain},
+			}, next))
+			require.Empty(t, cold(wconstants.BlockchainTypeBinanceSmartChain))
+			require.Equal(t, []string{eth}, cold(wconstants.BlockchainTypeEthereum), "other blockchains stay")
+			require.Equal(t, v0+2, version())
+		})
+	})
+
 	t.Run("an owner whose wallet does not derive stays unlinked", func(t *testing.T) {
 		_, err := keys.KeyID(ctx, bad)
 		require.ErrorIs(t, err, signer.ErrNoKey)
@@ -253,6 +324,18 @@ func TestE2EAutoMigration(t *testing.T) {
 		require.NoError(t, err)
 		require.Zero(t, rep.Migrated)
 	})
+}
+
+// totpCode returns the RFC 6238 code (SHA-1, 6 digits) of the 30 second step.
+func totpCode(t *testing.T, secret string, step int64) string {
+	t.Helper()
+	key, err := base32.StdEncoding.DecodeString(secret)
+	require.NoError(t, err)
+	mac := hmac.New(sha1.New, key)
+	mac.Write(binary.BigEndian.AppendUint64(nil, uint64(step))) //nolint:gosec // test
+	sum := mac.Sum(nil)
+	offset := sum[len(sum)-1] & 0x0f
+	return fmt.Sprintf("%06d", (binary.BigEndian.Uint32(sum[offset:])&0x7fffffff)%1_000_000)
 }
 
 type ownersOf map[uuid.UUID]*models.Owner

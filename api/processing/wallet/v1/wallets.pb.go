@@ -552,11 +552,12 @@ func (x *GetOwnerProcessingWalletsResponse) GetItems() []*WalletPreview {
 }
 
 type AttachOwnerColdWalletsRequest struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	OwnerId       string                 `protobuf:"bytes,1,opt,name=owner_id,json=ownerId,proto3" json:"owner_id,omitempty"`
-	Blockchain    v1.Blockchain          `protobuf:"varint,2,opt,name=blockchain,proto3,enum=processing.common.v1.Blockchain" json:"blockchain,omitempty"`
-	Totp          string                 `protobuf:"bytes,3,opt,name=totp,proto3" json:"totp,omitempty"`
-	Addresses     []string               `protobuf:"bytes,4,rep,name=addresses,proto3" json:"addresses,omitempty"`
+	state         protoimpl.MessageState     `protogen:"open.v1"`
+	OwnerId       string                     `protobuf:"bytes,1,opt,name=owner_id,json=ownerId,proto3" json:"owner_id,omitempty"`
+	Blockchain    v1.Blockchain              `protobuf:"varint,2,opt,name=blockchain,proto3,enum=processing.common.v1.Blockchain" json:"blockchain,omitempty"`
+	Totp          string                     `protobuf:"bytes,3,opt,name=totp,proto3" json:"totp,omitempty"`
+	Addresses     []string                   `protobuf:"bytes,4,rep,name=addresses,proto3" json:"addresses,omitempty"`
+	Items         []*ColdWalletsOfBlockchain `protobuf:"bytes,5,rep,name=items,proto3" json:"items,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -619,6 +620,65 @@ func (x *AttachOwnerColdWalletsRequest) GetAddresses() []string {
 	return nil
 }
 
+func (x *AttachOwnerColdWalletsRequest) GetItems() []*ColdWalletsOfBlockchain {
+	if x != nil {
+		return x.Items
+	}
+	return nil
+}
+
+type ColdWalletsOfBlockchain struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Blockchain    v1.Blockchain          `protobuf:"varint,1,opt,name=blockchain,proto3,enum=processing.common.v1.Blockchain" json:"blockchain,omitempty"`
+	Addresses     []string               `protobuf:"bytes,2,rep,name=addresses,proto3" json:"addresses,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ColdWalletsOfBlockchain) Reset() {
+	*x = ColdWalletsOfBlockchain{}
+	mi := &file_processing_wallet_v1_wallets_proto_msgTypes[11]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ColdWalletsOfBlockchain) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ColdWalletsOfBlockchain) ProtoMessage() {}
+
+func (x *ColdWalletsOfBlockchain) ProtoReflect() protoreflect.Message {
+	mi := &file_processing_wallet_v1_wallets_proto_msgTypes[11]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ColdWalletsOfBlockchain.ProtoReflect.Descriptor instead.
+func (*ColdWalletsOfBlockchain) Descriptor() ([]byte, []int) {
+	return file_processing_wallet_v1_wallets_proto_rawDescGZIP(), []int{11}
+}
+
+func (x *ColdWalletsOfBlockchain) GetBlockchain() v1.Blockchain {
+	if x != nil {
+		return x.Blockchain
+	}
+	return v1.Blockchain(0)
+}
+
+func (x *ColdWalletsOfBlockchain) GetAddresses() []string {
+	if x != nil {
+		return x.Addresses
+	}
+	return nil
+}
+
 type AttachOwnerColdWalletsResponse struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -627,7 +687,7 @@ type AttachOwnerColdWalletsResponse struct {
 
 func (x *AttachOwnerColdWalletsResponse) Reset() {
 	*x = AttachOwnerColdWalletsResponse{}
-	mi := &file_processing_wallet_v1_wallets_proto_msgTypes[11]
+	mi := &file_processing_wallet_v1_wallets_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -639,7 +699,7 @@ func (x *AttachOwnerColdWalletsResponse) String() string {
 func (*AttachOwnerColdWalletsResponse) ProtoMessage() {}
 
 func (x *AttachOwnerColdWalletsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_processing_wallet_v1_wallets_proto_msgTypes[11]
+	mi := &file_processing_wallet_v1_wallets_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -652,7 +712,7 @@ func (x *AttachOwnerColdWalletsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use AttachOwnerColdWalletsResponse.ProtoReflect.Descriptor instead.
 func (*AttachOwnerColdWalletsResponse) Descriptor() ([]byte, []int) {
-	return file_processing_wallet_v1_wallets_proto_rawDescGZIP(), []int{11}
+	return file_processing_wallet_v1_wallets_proto_rawDescGZIP(), []int{12}
 }
 
 type CreateOwnerHotWalletRequest struct {
@@ -670,7 +730,7 @@ type CreateOwnerHotWalletRequest struct {
 
 func (x *CreateOwnerHotWalletRequest) Reset() {
 	*x = CreateOwnerHotWalletRequest{}
-	mi := &file_processing_wallet_v1_wallets_proto_msgTypes[12]
+	mi := &file_processing_wallet_v1_wallets_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -682,7 +742,7 @@ func (x *CreateOwnerHotWalletRequest) String() string {
 func (*CreateOwnerHotWalletRequest) ProtoMessage() {}
 
 func (x *CreateOwnerHotWalletRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_processing_wallet_v1_wallets_proto_msgTypes[12]
+	mi := &file_processing_wallet_v1_wallets_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -695,7 +755,7 @@ func (x *CreateOwnerHotWalletRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateOwnerHotWalletRequest.ProtoReflect.Descriptor instead.
 func (*CreateOwnerHotWalletRequest) Descriptor() ([]byte, []int) {
-	return file_processing_wallet_v1_wallets_proto_rawDescGZIP(), []int{12}
+	return file_processing_wallet_v1_wallets_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *CreateOwnerHotWalletRequest) GetOwnerId() string {
@@ -749,7 +809,7 @@ type CreateOwnerHotWalletResponse struct {
 
 func (x *CreateOwnerHotWalletResponse) Reset() {
 	*x = CreateOwnerHotWalletResponse{}
-	mi := &file_processing_wallet_v1_wallets_proto_msgTypes[13]
+	mi := &file_processing_wallet_v1_wallets_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -761,7 +821,7 @@ func (x *CreateOwnerHotWalletResponse) String() string {
 func (*CreateOwnerHotWalletResponse) ProtoMessage() {}
 
 func (x *CreateOwnerHotWalletResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_processing_wallet_v1_wallets_proto_msgTypes[13]
+	mi := &file_processing_wallet_v1_wallets_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -774,7 +834,7 @@ func (x *CreateOwnerHotWalletResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateOwnerHotWalletResponse.ProtoReflect.Descriptor instead.
 func (*CreateOwnerHotWalletResponse) Descriptor() ([]byte, []int) {
-	return file_processing_wallet_v1_wallets_proto_rawDescGZIP(), []int{13}
+	return file_processing_wallet_v1_wallets_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *CreateOwnerHotWalletResponse) GetAddress() string {
@@ -795,7 +855,7 @@ type MarkDirtyHotWalletRequest struct {
 
 func (x *MarkDirtyHotWalletRequest) Reset() {
 	*x = MarkDirtyHotWalletRequest{}
-	mi := &file_processing_wallet_v1_wallets_proto_msgTypes[14]
+	mi := &file_processing_wallet_v1_wallets_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -807,7 +867,7 @@ func (x *MarkDirtyHotWalletRequest) String() string {
 func (*MarkDirtyHotWalletRequest) ProtoMessage() {}
 
 func (x *MarkDirtyHotWalletRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_processing_wallet_v1_wallets_proto_msgTypes[14]
+	mi := &file_processing_wallet_v1_wallets_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -820,7 +880,7 @@ func (x *MarkDirtyHotWalletRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkDirtyHotWalletRequest.ProtoReflect.Descriptor instead.
 func (*MarkDirtyHotWalletRequest) Descriptor() ([]byte, []int) {
-	return file_processing_wallet_v1_wallets_proto_rawDescGZIP(), []int{14}
+	return file_processing_wallet_v1_wallets_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *MarkDirtyHotWalletRequest) GetOwnerId() string {
@@ -852,7 +912,7 @@ type MarkDirtyHotWalletResponse struct {
 
 func (x *MarkDirtyHotWalletResponse) Reset() {
 	*x = MarkDirtyHotWalletResponse{}
-	mi := &file_processing_wallet_v1_wallets_proto_msgTypes[15]
+	mi := &file_processing_wallet_v1_wallets_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -864,7 +924,7 @@ func (x *MarkDirtyHotWalletResponse) String() string {
 func (*MarkDirtyHotWalletResponse) ProtoMessage() {}
 
 func (x *MarkDirtyHotWalletResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_processing_wallet_v1_wallets_proto_msgTypes[15]
+	mi := &file_processing_wallet_v1_wallets_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -877,7 +937,7 @@ func (x *MarkDirtyHotWalletResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use MarkDirtyHotWalletResponse.ProtoReflect.Descriptor instead.
 func (*MarkDirtyHotWalletResponse) Descriptor() ([]byte, []int) {
-	return file_processing_wallet_v1_wallets_proto_rawDescGZIP(), []int{15}
+	return file_processing_wallet_v1_wallets_proto_rawDescGZIP(), []int{16}
 }
 
 type BlockchainAdditionalData_TronData struct {
@@ -899,7 +959,7 @@ type BlockchainAdditionalData_TronData struct {
 
 func (x *BlockchainAdditionalData_TronData) Reset() {
 	*x = BlockchainAdditionalData_TronData{}
-	mi := &file_processing_wallet_v1_wallets_proto_msgTypes[16]
+	mi := &file_processing_wallet_v1_wallets_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -911,7 +971,7 @@ func (x *BlockchainAdditionalData_TronData) String() string {
 func (*BlockchainAdditionalData_TronData) ProtoMessage() {}
 
 func (x *BlockchainAdditionalData_TronData) ProtoReflect() protoreflect.Message {
-	mi := &file_processing_wallet_v1_wallets_proto_msgTypes[16]
+	mi := &file_processing_wallet_v1_wallets_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1014,7 +1074,7 @@ type GetOwnerHotWalletsResponse_HotAddress struct {
 
 func (x *GetOwnerHotWalletsResponse_HotAddress) Reset() {
 	*x = GetOwnerHotWalletsResponse_HotAddress{}
-	mi := &file_processing_wallet_v1_wallets_proto_msgTypes[17]
+	mi := &file_processing_wallet_v1_wallets_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1026,7 +1086,7 @@ func (x *GetOwnerHotWalletsResponse_HotAddress) String() string {
 func (*GetOwnerHotWalletsResponse_HotAddress) ProtoMessage() {}
 
 func (x *GetOwnerHotWalletsResponse_HotAddress) ProtoReflect() protoreflect.Message {
-	mi := &file_processing_wallet_v1_wallets_proto_msgTypes[17]
+	mi := &file_processing_wallet_v1_wallets_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1127,14 +1187,20 @@ const file_processing_wallet_v1_wallets_proto_rawDesc = "" +
 	"\v_blockchainB\a\n" +
 	"\x05_tiny\"^\n" +
 	"!GetOwnerProcessingWalletsResponse\x129\n" +
-	"\x05items\x18\x01 \x03(\v2#.processing.wallet.v1.WalletPreviewR\x05items\"\xae\x01\n" +
+	"\x05items\x18\x01 \x03(\v2#.processing.wallet.v1.WalletPreviewR\x05items\"\xf3\x01\n" +
 	"\x1dAttachOwnerColdWalletsRequest\x12\x19\n" +
 	"\bowner_id\x18\x01 \x01(\tR\aownerId\x12@\n" +
 	"\n" +
 	"blockchain\x18\x02 \x01(\x0e2 .processing.common.v1.BlockchainR\n" +
 	"blockchain\x12\x12\n" +
 	"\x04totp\x18\x03 \x01(\tR\x04totp\x12\x1c\n" +
-	"\taddresses\x18\x04 \x03(\tR\taddresses\" \n" +
+	"\taddresses\x18\x04 \x03(\tR\taddresses\x12C\n" +
+	"\x05items\x18\x05 \x03(\v2-.processing.wallet.v1.ColdWalletsOfBlockchainR\x05items\"y\n" +
+	"\x17ColdWalletsOfBlockchain\x12@\n" +
+	"\n" +
+	"blockchain\x18\x01 \x01(\x0e2 .processing.common.v1.BlockchainR\n" +
+	"blockchain\x12\x1c\n" +
+	"\taddresses\x18\x02 \x03(\tR\taddresses\" \n" +
 	"\x1eAttachOwnerColdWalletsResponse\"\x9e\x04\n" +
 	"\x1bCreateOwnerHotWalletRequest\x12\x19\n" +
 	"\bowner_id\x18\x01 \x01(\tR\aownerId\x12@\n" +
@@ -1178,7 +1244,7 @@ func file_processing_wallet_v1_wallets_proto_rawDescGZIP() []byte {
 	return file_processing_wallet_v1_wallets_proto_rawDescData
 }
 
-var file_processing_wallet_v1_wallets_proto_msgTypes = make([]protoimpl.MessageInfo, 18)
+var file_processing_wallet_v1_wallets_proto_msgTypes = make([]protoimpl.MessageInfo, 19)
 var file_processing_wallet_v1_wallets_proto_goTypes = []any{
 	(*Asset)(nil),                                 // 0: processing.wallet.v1.Asset
 	(*Assets)(nil),                                // 1: processing.wallet.v1.Assets
@@ -1191,55 +1257,58 @@ var file_processing_wallet_v1_wallets_proto_goTypes = []any{
 	(*GetOwnerProcessingWalletsRequest)(nil),      // 8: processing.wallet.v1.GetOwnerProcessingWalletsRequest
 	(*GetOwnerProcessingWalletsResponse)(nil),     // 9: processing.wallet.v1.GetOwnerProcessingWalletsResponse
 	(*AttachOwnerColdWalletsRequest)(nil),         // 10: processing.wallet.v1.AttachOwnerColdWalletsRequest
-	(*AttachOwnerColdWalletsResponse)(nil),        // 11: processing.wallet.v1.AttachOwnerColdWalletsResponse
-	(*CreateOwnerHotWalletRequest)(nil),           // 12: processing.wallet.v1.CreateOwnerHotWalletRequest
-	(*CreateOwnerHotWalletResponse)(nil),          // 13: processing.wallet.v1.CreateOwnerHotWalletResponse
-	(*MarkDirtyHotWalletRequest)(nil),             // 14: processing.wallet.v1.MarkDirtyHotWalletRequest
-	(*MarkDirtyHotWalletResponse)(nil),            // 15: processing.wallet.v1.MarkDirtyHotWalletResponse
-	(*BlockchainAdditionalData_TronData)(nil),     // 16: processing.wallet.v1.BlockchainAdditionalData.TronData
-	(*GetOwnerHotWalletsResponse_HotAddress)(nil), // 17: processing.wallet.v1.GetOwnerHotWalletsResponse.HotAddress
-	(v1.Blockchain)(0),                            // 18: processing.common.v1.Blockchain
-	(v1.BitcoinAddressType)(0),                    // 19: processing.common.v1.BitcoinAddressType
-	(v1.LitecoinAddressType)(0),                   // 20: processing.common.v1.LitecoinAddressType
-	(v1.DogecoinAddressType)(0),                   // 21: processing.common.v1.DogecoinAddressType
+	(*ColdWalletsOfBlockchain)(nil),               // 11: processing.wallet.v1.ColdWalletsOfBlockchain
+	(*AttachOwnerColdWalletsResponse)(nil),        // 12: processing.wallet.v1.AttachOwnerColdWalletsResponse
+	(*CreateOwnerHotWalletRequest)(nil),           // 13: processing.wallet.v1.CreateOwnerHotWalletRequest
+	(*CreateOwnerHotWalletResponse)(nil),          // 14: processing.wallet.v1.CreateOwnerHotWalletResponse
+	(*MarkDirtyHotWalletRequest)(nil),             // 15: processing.wallet.v1.MarkDirtyHotWalletRequest
+	(*MarkDirtyHotWalletResponse)(nil),            // 16: processing.wallet.v1.MarkDirtyHotWalletResponse
+	(*BlockchainAdditionalData_TronData)(nil),     // 17: processing.wallet.v1.BlockchainAdditionalData.TronData
+	(*GetOwnerHotWalletsResponse_HotAddress)(nil), // 18: processing.wallet.v1.GetOwnerHotWalletsResponse.HotAddress
+	(v1.Blockchain)(0),                            // 19: processing.common.v1.Blockchain
+	(v1.BitcoinAddressType)(0),                    // 20: processing.common.v1.BitcoinAddressType
+	(v1.LitecoinAddressType)(0),                   // 21: processing.common.v1.LitecoinAddressType
+	(v1.DogecoinAddressType)(0),                   // 22: processing.common.v1.DogecoinAddressType
 }
 var file_processing_wallet_v1_wallets_proto_depIdxs = []int32{
 	0,  // 0: processing.wallet.v1.Assets.asset:type_name -> processing.wallet.v1.Asset
-	16, // 1: processing.wallet.v1.BlockchainAdditionalData.tron_data:type_name -> processing.wallet.v1.BlockchainAdditionalData.TronData
-	18, // 2: processing.wallet.v1.WalletPreview.blockchain:type_name -> processing.common.v1.Blockchain
+	17, // 1: processing.wallet.v1.BlockchainAdditionalData.tron_data:type_name -> processing.wallet.v1.BlockchainAdditionalData.TronData
+	19, // 2: processing.wallet.v1.WalletPreview.blockchain:type_name -> processing.common.v1.Blockchain
 	1,  // 3: processing.wallet.v1.WalletPreview.assets:type_name -> processing.wallet.v1.Assets
 	2,  // 4: processing.wallet.v1.WalletPreview.blockchain_additional_data:type_name -> processing.wallet.v1.BlockchainAdditionalData
-	18, // 5: processing.wallet.v1.GetOwnerHotWalletsRequest.blockchain:type_name -> processing.common.v1.Blockchain
-	19, // 6: processing.wallet.v1.GetOwnerHotWalletsRequest.bitcoin_address_type:type_name -> processing.common.v1.BitcoinAddressType
-	20, // 7: processing.wallet.v1.GetOwnerHotWalletsRequest.litecoin_address_type:type_name -> processing.common.v1.LitecoinAddressType
-	17, // 8: processing.wallet.v1.GetOwnerHotWalletsResponse.addresses:type_name -> processing.wallet.v1.GetOwnerHotWalletsResponse.HotAddress
-	18, // 9: processing.wallet.v1.GetOwnerColdWalletsRequest.blockchain:type_name -> processing.common.v1.Blockchain
+	19, // 5: processing.wallet.v1.GetOwnerHotWalletsRequest.blockchain:type_name -> processing.common.v1.Blockchain
+	20, // 6: processing.wallet.v1.GetOwnerHotWalletsRequest.bitcoin_address_type:type_name -> processing.common.v1.BitcoinAddressType
+	21, // 7: processing.wallet.v1.GetOwnerHotWalletsRequest.litecoin_address_type:type_name -> processing.common.v1.LitecoinAddressType
+	18, // 8: processing.wallet.v1.GetOwnerHotWalletsResponse.addresses:type_name -> processing.wallet.v1.GetOwnerHotWalletsResponse.HotAddress
+	19, // 9: processing.wallet.v1.GetOwnerColdWalletsRequest.blockchain:type_name -> processing.common.v1.Blockchain
 	3,  // 10: processing.wallet.v1.GetOwnerColdWalletsResponse.items:type_name -> processing.wallet.v1.WalletPreview
-	18, // 11: processing.wallet.v1.GetOwnerProcessingWalletsRequest.blockchain:type_name -> processing.common.v1.Blockchain
+	19, // 11: processing.wallet.v1.GetOwnerProcessingWalletsRequest.blockchain:type_name -> processing.common.v1.Blockchain
 	3,  // 12: processing.wallet.v1.GetOwnerProcessingWalletsResponse.items:type_name -> processing.wallet.v1.WalletPreview
-	18, // 13: processing.wallet.v1.AttachOwnerColdWalletsRequest.blockchain:type_name -> processing.common.v1.Blockchain
-	18, // 14: processing.wallet.v1.CreateOwnerHotWalletRequest.blockchain:type_name -> processing.common.v1.Blockchain
-	19, // 15: processing.wallet.v1.CreateOwnerHotWalletRequest.bitcoin_address_type:type_name -> processing.common.v1.BitcoinAddressType
-	20, // 16: processing.wallet.v1.CreateOwnerHotWalletRequest.litecoin_address_type:type_name -> processing.common.v1.LitecoinAddressType
-	21, // 17: processing.wallet.v1.CreateOwnerHotWalletRequest.dogecoin_address_type:type_name -> processing.common.v1.DogecoinAddressType
-	18, // 18: processing.wallet.v1.MarkDirtyHotWalletRequest.blockchain:type_name -> processing.common.v1.Blockchain
-	4,  // 19: processing.wallet.v1.WalletService.GetOwnerHotWallets:input_type -> processing.wallet.v1.GetOwnerHotWalletsRequest
-	6,  // 20: processing.wallet.v1.WalletService.GetOwnerColdWallets:input_type -> processing.wallet.v1.GetOwnerColdWalletsRequest
-	8,  // 21: processing.wallet.v1.WalletService.GetOwnerProcessingWallets:input_type -> processing.wallet.v1.GetOwnerProcessingWalletsRequest
-	10, // 22: processing.wallet.v1.WalletService.AttachOwnerColdWallets:input_type -> processing.wallet.v1.AttachOwnerColdWalletsRequest
-	14, // 23: processing.wallet.v1.WalletService.MarkDirtyHotWallet:input_type -> processing.wallet.v1.MarkDirtyHotWalletRequest
-	12, // 24: processing.wallet.v1.WalletService.CreateOwnerHotWallet:input_type -> processing.wallet.v1.CreateOwnerHotWalletRequest
-	5,  // 25: processing.wallet.v1.WalletService.GetOwnerHotWallets:output_type -> processing.wallet.v1.GetOwnerHotWalletsResponse
-	7,  // 26: processing.wallet.v1.WalletService.GetOwnerColdWallets:output_type -> processing.wallet.v1.GetOwnerColdWalletsResponse
-	9,  // 27: processing.wallet.v1.WalletService.GetOwnerProcessingWallets:output_type -> processing.wallet.v1.GetOwnerProcessingWalletsResponse
-	11, // 28: processing.wallet.v1.WalletService.AttachOwnerColdWallets:output_type -> processing.wallet.v1.AttachOwnerColdWalletsResponse
-	15, // 29: processing.wallet.v1.WalletService.MarkDirtyHotWallet:output_type -> processing.wallet.v1.MarkDirtyHotWalletResponse
-	13, // 30: processing.wallet.v1.WalletService.CreateOwnerHotWallet:output_type -> processing.wallet.v1.CreateOwnerHotWalletResponse
-	25, // [25:31] is the sub-list for method output_type
-	19, // [19:25] is the sub-list for method input_type
-	19, // [19:19] is the sub-list for extension type_name
-	19, // [19:19] is the sub-list for extension extendee
-	0,  // [0:19] is the sub-list for field type_name
+	19, // 13: processing.wallet.v1.AttachOwnerColdWalletsRequest.blockchain:type_name -> processing.common.v1.Blockchain
+	11, // 14: processing.wallet.v1.AttachOwnerColdWalletsRequest.items:type_name -> processing.wallet.v1.ColdWalletsOfBlockchain
+	19, // 15: processing.wallet.v1.ColdWalletsOfBlockchain.blockchain:type_name -> processing.common.v1.Blockchain
+	19, // 16: processing.wallet.v1.CreateOwnerHotWalletRequest.blockchain:type_name -> processing.common.v1.Blockchain
+	20, // 17: processing.wallet.v1.CreateOwnerHotWalletRequest.bitcoin_address_type:type_name -> processing.common.v1.BitcoinAddressType
+	21, // 18: processing.wallet.v1.CreateOwnerHotWalletRequest.litecoin_address_type:type_name -> processing.common.v1.LitecoinAddressType
+	22, // 19: processing.wallet.v1.CreateOwnerHotWalletRequest.dogecoin_address_type:type_name -> processing.common.v1.DogecoinAddressType
+	19, // 20: processing.wallet.v1.MarkDirtyHotWalletRequest.blockchain:type_name -> processing.common.v1.Blockchain
+	4,  // 21: processing.wallet.v1.WalletService.GetOwnerHotWallets:input_type -> processing.wallet.v1.GetOwnerHotWalletsRequest
+	6,  // 22: processing.wallet.v1.WalletService.GetOwnerColdWallets:input_type -> processing.wallet.v1.GetOwnerColdWalletsRequest
+	8,  // 23: processing.wallet.v1.WalletService.GetOwnerProcessingWallets:input_type -> processing.wallet.v1.GetOwnerProcessingWalletsRequest
+	10, // 24: processing.wallet.v1.WalletService.AttachOwnerColdWallets:input_type -> processing.wallet.v1.AttachOwnerColdWalletsRequest
+	15, // 25: processing.wallet.v1.WalletService.MarkDirtyHotWallet:input_type -> processing.wallet.v1.MarkDirtyHotWalletRequest
+	13, // 26: processing.wallet.v1.WalletService.CreateOwnerHotWallet:input_type -> processing.wallet.v1.CreateOwnerHotWalletRequest
+	5,  // 27: processing.wallet.v1.WalletService.GetOwnerHotWallets:output_type -> processing.wallet.v1.GetOwnerHotWalletsResponse
+	7,  // 28: processing.wallet.v1.WalletService.GetOwnerColdWallets:output_type -> processing.wallet.v1.GetOwnerColdWalletsResponse
+	9,  // 29: processing.wallet.v1.WalletService.GetOwnerProcessingWallets:output_type -> processing.wallet.v1.GetOwnerProcessingWalletsResponse
+	12, // 30: processing.wallet.v1.WalletService.AttachOwnerColdWallets:output_type -> processing.wallet.v1.AttachOwnerColdWalletsResponse
+	16, // 31: processing.wallet.v1.WalletService.MarkDirtyHotWallet:output_type -> processing.wallet.v1.MarkDirtyHotWalletResponse
+	14, // 32: processing.wallet.v1.WalletService.CreateOwnerHotWallet:output_type -> processing.wallet.v1.CreateOwnerHotWalletResponse
+	27, // [27:33] is the sub-list for method output_type
+	21, // [21:27] is the sub-list for method input_type
+	21, // [21:21] is the sub-list for extension type_name
+	21, // [21:21] is the sub-list for extension extendee
+	0,  // [0:21] is the sub-list for field type_name
 }
 
 func init() { file_processing_wallet_v1_wallets_proto_init() }
@@ -1252,14 +1321,14 @@ func file_processing_wallet_v1_wallets_proto_init() {
 	file_processing_wallet_v1_wallets_proto_msgTypes[4].OneofWrappers = []any{}
 	file_processing_wallet_v1_wallets_proto_msgTypes[6].OneofWrappers = []any{}
 	file_processing_wallet_v1_wallets_proto_msgTypes[8].OneofWrappers = []any{}
-	file_processing_wallet_v1_wallets_proto_msgTypes[12].OneofWrappers = []any{}
+	file_processing_wallet_v1_wallets_proto_msgTypes[13].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_processing_wallet_v1_wallets_proto_rawDesc), len(file_processing_wallet_v1_wallets_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   18,
+			NumMessages:   19,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

@@ -92,6 +92,7 @@
     - [AttachOwnerColdWalletsResponse](#processing-wallet-v1-AttachOwnerColdWalletsResponse)
     - [BlockchainAdditionalData](#processing-wallet-v1-BlockchainAdditionalData)
     - [BlockchainAdditionalData.TronData](#processing-wallet-v1-BlockchainAdditionalData-TronData)
+    - [ColdWalletsOfBlockchain](#processing-wallet-v1-ColdWalletsOfBlockchain)
     - [CreateOwnerHotWalletRequest](#processing-wallet-v1-CreateOwnerHotWalletRequest)
     - [CreateOwnerHotWalletResponse](#processing-wallet-v1-CreateOwnerHotWalletResponse)
     - [GetOwnerColdWalletsRequest](#processing-wallet-v1-GetOwnerColdWalletsRequest)
@@ -1320,6 +1321,7 @@ Service which interacts with transfers
 | blockchain | [processing.common.v1.Blockchain](#processing-common-v1-Blockchain) |  |  |
 | totp | [string](#string) |  |  |
 | addresses | [string](#string) | repeated |  |
+| items | [ColdWalletsOfBlockchain](#processing-wallet-v1-ColdWalletsOfBlockchain) | repeated |  |
 
 
 
@@ -1370,6 +1372,22 @@ Service which interacts with transfers
 | stacked_bandwidth_trx | [string](#string) |  |  |
 | total_used_bandwidth | [string](#string) |  |  |
 | total_used_energy | [string](#string) |  |  |
+
+
+
+
+
+
+<a name="processing-wallet-v1-ColdWalletsOfBlockchain"></a>
+
+### ColdWalletsOfBlockchain
+
+
+
+| Field | Type | Label | Description |
+| ----- | ---- | ----- | ----------- |
+| blockchain | [processing.common.v1.Blockchain](#processing-common-v1-Blockchain) |  |  |
+| addresses | [string](#string) | repeated |  |
 
 
 

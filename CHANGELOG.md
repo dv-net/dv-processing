@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning]https://semver.org/spec/v2.0.0.
 
 **Breaking: processing signs only through dv-signer.** The config needs a `signer` section, without it processing does not start. Before updating: make a dump of the database, install [dv-signer](https://github.com/dv-net/dv-signer), create its vault. After updating: `dv-signer admin join-token --addr <host:port>` on the signer host, `dv-processing signer join -c config.yaml <code>` on this one, restart processing.
 
+- feat: create transfer accepts a cloud OAuth access token and does not store it on the transfer
+- feat: cloud delegate orders send that access token to the resource manager and are not created when it is missing
 - feat!: owner keys, transaction signing and TOTP are in dv-signer; local signing is removed
 - feat: the package refuses to update an installation without dv-signer (from the admin panel, apt or yum) and tells to run the DV installer; the installed version keeps working. The installer, an installation with `signer.addr` or `PROCESSING_SIGNER_ADDR`, a new installation and `DV_PROCESSING_FORCE_UPGRADE=1` are not affected
 - feat: existing owners are moved into dv-signer at start: every wallet address is checked against the keys of dv-signer before an owner is linked; until then requests that need its keys return rpc code `3008`. Nothing is wiped in processing

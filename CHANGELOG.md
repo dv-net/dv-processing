@@ -24,6 +24,7 @@ and this project adheres to [Semantic Versioning]https://semver.org/spec/v2.0.0.
 - feat: rpc codes `3005`-`3008`, `4002`, `5006`-`5008`, see [rpccode/README.md](rpccode/README.md)
 - fix: removing the last cold wallet of a chain family (all EVM blockchains, or Tron, Bitcoin, ...) failed with `null value in column "addresses" of relation "owner_cold_lists"`: an empty list is stored as an empty array
 - fix: two concurrent wallet creations could get the same sequence, i.e. the same address: sequences are allocated and registered in the database
+- fix: creating an EVM hot wallet failed on every retry with `register sequence ... duplicate key value violates unique constraint "wallet_sequences_pkey"` when another wallet had the same sequence in that blockchain (two wallets created at the same time in different EVM blockchains): a new sequence is now free in all EVM blockchains. A wallet that is already stuck gets a new sequence, its address in that blockchain differs from its other EVM blockchains
 - fix: bump Go to 1.27.5, go-ethereum to 1.17.10 and golang.org/x/crypto to 0.60.0
 
 ### [0.9.18] - 2026-12-04

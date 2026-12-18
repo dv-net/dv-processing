@@ -10,7 +10,7 @@ require (
 	github.com/btcsuite/btcd/btcutil v1.1.7-0.20250213152832-bb52d7d78d9c
 	github.com/btcsuite/btcd/chaincfg/chainhash v1.1.1-0.20250213152832-bb52d7d78d9c
 	github.com/dv-net/dv-proto v0.5.6
-	github.com/dv-net/dv-signer v0.0.1-RC03
+	github.com/dv-net/dv-signer v0.0.1
 	github.com/dv-net/go-bip39 v1.1.1
 	github.com/dv-net/mx v0.1.3
 	github.com/dv-net/mx/clients/connectrpc_client v0.0.0-20250826134925-03bc3492dba3

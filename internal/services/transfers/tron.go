@@ -129,13 +129,9 @@ func (s *Service) processTronProcessingWallets(ctx context.Context, req *CreateT
 			return fmt.Errorf("get processing wallet balance: %w", err)
 		}
 
-		if !balanceTrx.IsPositive() {
-			return fmt.Errorf("%w for transfer. available: %s", rpccode.GetErrorByCode(rpccode.RPCCodeAddressEmptyBalance), balanceTrx)
-		}
-
 		req.stateData["handler_current_balance_trx"] = balanceTrx
 
-		// bandwidth is not burned when the wallet has enough of it, including the free daily one
+		// only the resources the wallet lacks are burned, rented energy and free daily bandwidth are taken into account
 		resources, err := s.blockchains.Tron.TotalAvailableResources(req.FromAddresses[0])
 		if err != nil {
 			return fmt.Errorf("get processing wallet available resources: %w", err)
@@ -149,6 +145,10 @@ func (s *Service) processTronProcessingWallets(ctx context.Context, req *CreateT
 		}
 
 		req.stateData["handler_burn_fee"] = burnFee
+
+		if burnFee.IsPositive() && !balanceTrx.IsPositive() {
+			return fmt.Errorf("%w for transfer. available: %s", rpccode.GetErrorByCode(rpccode.RPCCodeAddressEmptyBalance), balanceTrx)
+		}
 
 		needTRXForTransfer := burnFee
 		if req.AssetIdentifier == tron.TrxAssetIdentifier {

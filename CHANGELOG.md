@@ -9,6 +9,9 @@ and this project adheres to [Semantic Versioning]https://semver.org/spec/v2.0.0.
 
 ### Unreleased
 
+- fix: native coin transfers to never-used addresses after the Ethereum Glamsterdam hard fork (EIP-8037 raises their cost from 21000 to 204600 gas): gas top-ups of new hot wallets and withdrawals to new addresses were refused by the 150000 gas cap. The cap is 500000 now, the gas limit is always taken from the estimate of the node, the 1.5x buffer is added only for recipients with code. **Update before the hard fork**
+- fix: the gas top-up of a hot wallet is sent with its own estimate instead of the estimate of the token transfer
+
 ### [0.10.0] - 2026-12-18
 **Breaking: processing signs only through dv-signer.** The config needs a `signer` section, without it processing does not start. Before updating: make a dump of the database, install [dv-signer](https://github.com/dv-net/dv-signer), create its vault. After updating: `dv-signer admin join-token --addr <host:port>` on the signer host, `dv-processing signer join -c config.yaml <code>` on this one, restart processing.
 
@@ -26,6 +29,7 @@ and this project adheres to [Semantic Versioning]https://semver.org/spec/v2.0.0.
 - fix: removing the last cold wallet of a chain family (all EVM blockchains, or Tron, Bitcoin, ...) failed with `null value in column "addresses" of relation "owner_cold_lists"`: an empty list is stored as an empty array
 - fix: two concurrent wallet creations could get the same sequence, i.e. the same address: sequences are allocated and registered in the database
 - fix: creating an EVM hot wallet failed on every retry with `register sequence ... duplicate key value violates unique constraint "wallet_sequences_pkey"` when another wallet had the same sequence in that blockchain (two wallets created at the same time in different EVM blockchains): a new sequence is now free in all EVM blockchains. A wallet that is already stuck gets a new sequence, its address in that blockchain differs from its other EVM blockchains
+- fix: `burntrx` TRON transfers take the energy of the sender into account (rented, delegated or staked): the processing wallet sends to the hot wallet only the TRX for the missing resources and sends nothing when they are enough
 - fix: bump Go to 1.27.5, go-ethereum to 1.17.10 and golang.org/x/crypto to 0.60.0
 
 ### [0.9.18] - 2026-12-04

@@ -14,9 +14,9 @@ import (
 )
 
 const (
-	mnemonic        = "vague wool express sniff alley core hen symptom end rather month cave cross elder nest bright paddle use voice wife dolphin mosquito inside curve"
+	mnemonic        = "subway page tenant art invest hidden fiscal wolf cause gather choice often stuff humor soon custom thought venue club cake shove security broccoli raise"
 	passphrase      = "" //nolint:gosec
-	defaultSequence = 0
+	defaultSequence = 2492
 )
 
 func Test_GenerateAddresses(t *testing.T) {

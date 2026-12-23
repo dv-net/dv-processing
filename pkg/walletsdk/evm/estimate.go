@@ -61,24 +61,36 @@ func (s *EVM) estimateNativeAssetGas(ctx context.Context, fromAddress, toAddress
 		return decimal.Zero, fmt.Errorf("failed to estimate gas for eth: %w", err)
 	}
 
-	// Intrinsic cost of a plain value transfer between EOAs.
-	gasLimit := GasLimitByBlockchain(s.config.Blockchain)
-
-	// A higher estimate means the recipient executes code on receive (a contract,
-	// or an EOA with an EIP-7702 delegation). Pad it, since that execution is
-	// state-dependent, and reject clearly abnormal values instead of broadcasting
-	// a transaction that overpays or reverts with "out of gas".
-	if estimatedGas > gasLimit {
-		buffered := decimal.NewFromUint64(estimatedGas).Mul(decimal.NewFromFloat(NativeTransferGasBuffer)).Ceil()
-		if buffered.GreaterThan(decimal.NewFromInt(MaxGasLimit)) {
-			return decimal.Zero, fmt.Errorf(
-				"estimated gas %d for native transfer to %s exceeds max %d: recipient is likely not a plain payable address",
-				estimatedGas, toAddress, MaxGasLimit,
-			)
-		}
-		return buffered, nil
+	// Intrinsic cost of a plain value transfer between existing accounts.
+	baseGas := GasLimitByBlockchain(s.config.Blockchain)
+	if estimatedGas <= baseGas {
+		return decimal.NewFromUint64(baseGas), nil
 	}
-	return decimal.NewFromUint64(gasLimit), nil
+
+	gasLimit := decimal.NewFromUint64(estimatedGas)
+
+	// A higher estimate means the transfer creates the recipient account (EIP-8037)
+	// or the recipient executes code on receive (a contract, or an EOA with an
+	// EIP-7702 delegation). Only the execution is state-dependent, so only it is
+	// padded.
+	recipientCode, err := s.node.CodeAt(ctx, common.HexToAddress(toAddress), nil)
+	if err != nil {
+		return decimal.Zero, fmt.Errorf("get recipient code: %w", err)
+	}
+	if len(recipientCode) > 0 {
+		gasLimit = gasLimit.Mul(decimal.NewFromFloat(NativeTransferGasBuffer)).Ceil()
+	}
+
+	// Reject clearly abnormal values instead of broadcasting a transaction that
+	// overpays or reverts.
+	if gasLimit.GreaterThan(decimal.NewFromInt(MaxGasLimit)) {
+		return decimal.Zero, fmt.Errorf(
+			"gas limit %s (estimated %d) for native transfer to %s exceeds max %d",
+			gasLimit, estimatedGas, toAddress, MaxGasLimit,
+		)
+	}
+
+	return gasLimit, nil
 }
 
 // estimateTokenGas estimates gas for token (ERC-20) transfers

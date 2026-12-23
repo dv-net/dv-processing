@@ -199,10 +199,14 @@ func (s *FSM) sendBaseAssetForBurn(ctx context.Context, wf *workflow.Workflow, _
 
 	from := newSender(processingWallet.Address, processingWallet.Sequence)
 
-	_, sendStateData, err := s.sendBaseAsset(ctx, sctx, from, s.transfer.GetFromAddress(), needFeeBaseAssetAmount, estimateResult)
+	_, sendStateData, err := s.sendBaseAsset(ctx, sctx, from, s.transfer.GetFromAddress(), needFeeBaseAssetAmount, estimateSendBaseAssetResult)
 	if err != nil {
 		return fmt.Errorf("send %s: %w", s.evm.Blockchain().GetAssetIdentifier(), err)
 	}
+
+	// the sending stage reads the estimate of the token transfer, which the top-up pays for, from here
+	sendStateData["estimated_data"] = estimateResult
+	sendStateData["top_up_estimated_data"] = estimateSendBaseAssetResult
 
 	wg := new(sync.WaitGroup)
 	wg.Add(1)

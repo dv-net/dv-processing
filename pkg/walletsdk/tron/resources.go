@@ -519,19 +519,31 @@ func (r *EstimateTransferWithDelegateResourcesResponse) CheckProcessingBandwidth
 }
 
 // BurnTrxFee returns how much TRX the sender burns for the transfer.
-// The bandwidth cost is skipped when the sender has enough bandwidth (staked or free daily),
-// available must come from TotalAvailableResources. The energy cost is always included.
+// available must come from TotalAvailableResources, it includes the energy delegated (rented) to the sender.
 func (t *Tron) BurnTrxFee(ctx context.Context, estimate EstimateTransferResourcesResult, available Resources) (decimal.Decimal, error) {
-	if available.Bandwidth.LessThan(estimate.Bandwidth) {
-		return estimate.Trx, nil
-	}
-
 	chainParams, err := t.ChainParams(ctx)
 	if err != nil {
 		return decimal.Zero, fmt.Errorf("chain params: %w", err)
 	}
 
-	return estimate.Trx.Sub(NewBandwidth(estimate.Bandwidth).ToTRX(chainParams.TransactionFee).ToDecimal()), nil
+	return CalculateBurnTrxFee(estimate, available, *chainParams), nil
+}
+
+// CalculateBurnTrxFee returns the TRX burned for the resources the sender lacks.
+// Energy is burned only for the missing part. Bandwidth is burned in full when the sender
+// does not have enough of it (staked or free daily), the network does not split it.
+func CalculateBurnTrxFee(estimate EstimateTransferResourcesResult, available Resources, chainParams ChainParams) decimal.Decimal {
+	// the coefficient covers a small growth of the energy cost between the estimate and the transfer,
+	// the fee never exceeds the cost of a transfer without any energy
+	missingEnergy := estimate.Energy.Mul(ResourceCoefficient).Ceil().Sub(available.Energy)
+	missingEnergy = decimal.Max(decimal.Zero, decimal.Min(missingEnergy, estimate.Energy))
+
+	fee := NewEnergy(missingEnergy).ToTRX(chainParams.EnergyFee).ToDecimal()
+	if available.Bandwidth.LessThan(estimate.Bandwidth) {
+		fee = fee.Add(NewBandwidth(estimate.Bandwidth).ToTRX(chainParams.TransactionFee).ToDecimal())
+	}
+
+	return fee
 }
 
 func (t *Tron) EstimateTransferWithDelegateResources(ctx context.Context, req EstimateTransferWithDelegateResourcesRequest) (*EstimateTransferWithDelegateResourcesResponse, error) {

@@ -8,6 +8,7 @@ import (
 	"github.com/dv-net/dv-processing/pkg/utils"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/evm"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/evm/erc20"
+	"github.com/dv-net/dv-processing/pkg/walletsdk/wconstants"
 	"github.com/ethereum/go-ethereum/accounts/abi/bind"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
@@ -126,4 +127,25 @@ func mustKey(t *testing.T) *ecdsa.PrivateKey {
 	key, err := crypto.GenerateKey()
 	require.NoError(t, err)
 	return key
+}
+
+func TestNativeTransferGasLimit(t *testing.T) {
+	tests := []struct {
+		name       string
+		blockchain wconstants.BlockchainType
+		estimated  int64
+		expected   uint64
+	}{
+		{"existing address", wconstants.BlockchainTypeEthereum, 21_000, 21_000},
+		{"new address after Glamsterdam", wconstants.BlockchainTypeEthereum, 204_600, 204_600},
+		{"never below the base limit", wconstants.BlockchainTypeArbitrum, 21_000, 38_000},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			estimate := testEstimate()
+			estimate.EstimateGasAmount = decimal.NewFromInt(tt.estimated)
+			require.Equal(t, tt.expected, nativeTransferGasLimit(tt.blockchain, estimate))
+		})
+	}
 }

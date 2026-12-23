@@ -311,6 +311,8 @@ func (s *FSM) signTx(ctx context.Context, sctx signer.Context, from sender, tx *
 
 // sendBaseAsset allows to send base asset berween wallets.
 //
+// estimateResult must be the estimate of this very transfer: the gas limit is taken from it.
+//
 // Important: Amount in evm. You can use non-integer values, for example, 0.0001 evm. Amount will be converted to WEI automatically.
 func (s *FSM) sendBaseAsset(ctx context.Context, sctx signer.Context, from sender, toAddress string, amount decimal.Decimal, estimateResult *evm.EstimateTransferResult) (*types.Transaction, map[string]any, error) {
 	if toAddress == "" {
@@ -335,22 +337,7 @@ func (s *FSM) sendBaseAsset(ctx context.Context, sctx signer.Context, from sende
 		return nil, nil, err
 	}
 
-	// A plain EOA recipient needs only the intrinsic transfer cost. A recipient
-	// that runs code on receive — a contract, or an EOA with an EIP-7702
-	// delegation — needs more, so size the limit from the estimate (which for a
-	// native transfer is already padded and never below the intrinsic base).
-	// Only bump when the recipient actually has code, so gas funding transfers to
-	// our own wallets keep the tight intrinsic limit.
-	gasLimit := evm.GasLimitByBlockchain(s.evm.Blockchain())
-	recipientCode, err := s.evm.Node().CodeAt(ctx, common.HexToAddress(toAddress), nil)
-	if err != nil {
-		return nil, nil, fmt.Errorf("get recipient code: %w", err)
-	}
-	if len(recipientCode) > 0 {
-		if g := estimateResult.EstimateGasAmount.BigInt().Uint64(); g > gasLimit {
-			gasLimit = g
-		}
-	}
+	gasLimit := nativeTransferGasLimit(s.evm.Blockchain(), estimateResult)
 
 	s.logger.Infow(
 		s.stringForBaseAsset("sending %s"),

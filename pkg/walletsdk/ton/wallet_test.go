@@ -10,9 +10,8 @@ import (
 )
 
 const (
-	testMnemonic12  = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
-	testMnemonic24  = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art"
-	testMnemonic24b = "void come effort suffer camp survey warrior heavy shoot primary clutch crush open amazing screen patrol group space point ten exist slush involve unfold"
+	testMnemonic12 = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+	testMnemonic24 = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon art"
 )
 
 // Golden vectors generated with the official JS SDK (@ton/ton 15.4.0, @ton/crypto 3.3.0):
@@ -22,7 +21,7 @@ const (
 //	WalletContractV5R1.create({ workchain: 0, publicKey, walletId: { networkGlobalId: -3 } }) // testnet
 //
 // testMnemonic12/sequence 0 matches what Tonkeeper and OKX show after importing the mnemonic.
-// Both 24-word mnemonics are not valid TON-native mnemonics, so wallets import them as BIP39.
+// The 24-word mnemonic is not a valid TON-native mnemonic, so wallets import it as BIP39.
 var walletVectors = []struct {
 	mnemonic   string
 	passphrase string
@@ -96,25 +95,15 @@ var walletVectors = []struct {
 		testnet:  "0QADNLwbs5pi9N8YTAw_Ogat9JdPGbZUcCV31ECFa7-otLUn",
 	},
 	{
-		mnemonic: testMnemonic24b,
-		sequence: 0,
-		priv:     "321044a4e2ef3a679cbba048fe1c336b398ace39b0ca5e3f4dfc361e3826915b",
-		pub:      "453db3e5a98e9cd87cc3a3e9586fb9bccbaac3df85b37dbfb359e0e5d0e5f2d8",
-		mainnet:  "UQAV_YaDn9YGvaHqeS8gvW1mbvNG8vPmdNyAXvTPj-Fqn2j5",
-		mainnetB: "EQAV_YaDn9YGvaHqeS8gvW1mbvNG8vPmdNyAXvTPj-FqnzU8",
-		raw:      "0:15fd86839fd606bda1ea792f20bd6d666ef346f2f3e674dc805ef4cf8fe16a9f",
-		testnet:  "0QD2gRCNgH0uF2kCbc0A0NpjtQm62dLwSeTgGvxYPyLDDEWz",
-	},
-	{
-		mnemonic:   testMnemonic24b,
+		mnemonic:   testMnemonic12,
 		passphrase: "TREZOR",
 		sequence:   7,
-		priv:       "134a87391c90be724c85ca783e1d175903ff087ae8afb4f237412af75fd489a0",
-		pub:        "c62f89b82308c1f0fe63c86e7f08e927f507cbf4a937b169865da482080170b6",
-		mainnet:    "UQAnXxrbxyaXW3sGPAtUtNUgNMK2kQvsQKxLnPrani98SwUT",
-		mainnetB:   "EQAnXxrbxyaXW3sGPAtUtNUgNMK2kQvsQKxLnPrani98S1jW",
-		raw:        "0:275f1adbc726975b7b063c0b54b4d52034c2b6910bec40ac4b9cfada9e2f7c4b",
-		testnet:    "0QC4J10Yz07rsF-FlchIh2_mVG-jGvAm_tDT3PW9930UwFnC",
+		priv:       "288b1a842f2f9b5b1cc9b92c3f11b5c1a9ab2f22e381c85caa59269d0989a3a8",
+		pub:        "2f1901094fb459677a3080135136b02cef3f5162c2f074a4be93adb89682f321",
+		mainnet:    "UQB617z4SNvQuLRcnfiI0I6hiv7C9TPLNj-MORO0ulxs7y2z",
+		mainnetB:   "EQB617z4SNvQuLRcnfiI0I6hiv7C9TPLNj-MORO0ulxs73B2",
+		raw:        "0:7ad7bcf848dbd0b8b45c9df888d08ea18afec2f533cb363f8c3913b4ba5c6cef",
+		testnet:    "0QAGr5rNCooRYIsqFmBmOWtjRSuteU5jk_ZGXro3X0Zzs0gy",
 	},
 }
 
@@ -225,7 +214,7 @@ func TestInvalidMnemonic(t *testing.T) {
 		// bad checksum: last word of a valid 24-word mnemonic replaced
 		strings.Replace(testMnemonic24, " art", " abandon", 1),
 		// unknown word
-		strings.Replace(testMnemonic24b, "void", "voidd", 1),
+		strings.Replace(testMnemonic12, "about", "aboutt", 1),
 	} {
 		_, err := sdk.AddressWallet(mnemonic, "", 0)
 		require.ErrorIs(t, err, ErrInvalidMnemonic, mnemonic)

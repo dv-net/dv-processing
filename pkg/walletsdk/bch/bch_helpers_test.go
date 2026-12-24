@@ -8,7 +8,7 @@ import (
 )
 
 var (
-	mnemonic   = "rubber cotton curious about boss into layer trial hidden under reason deliver visit shield decide pole venue border maze cake tip pulp shift off"
+	mnemonic   = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 	passphrase = "47bf5455-607f-4f0e-a32e-ffe8a9fdb2d2" //nolint:gosec
 )
 

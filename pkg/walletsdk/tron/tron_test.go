@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	mnemonic        = "vague wool express sniff alley core hen symptom end rather month cave cross elder nest bright paddle use voice wife dolphin mosquito inside curve"
+	mnemonic        = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 	passphrase      = "" //nolint:gosec
 	defaultSequence = 0
 )
@@ -63,11 +63,11 @@ func TestTronWalletPubKeyHash(t *testing.T) {
 
 		{
 			walletAddress := address
-			require.Equal(t, walletAddress, "TNhpnt7RTBbqHJ6KXARXNXzP3DmCLeda9t")
+			require.Equal(t, walletAddress, "TUEZSdKsoDHQMeZwihtdoBiN46zxhGWYdH")
 			walletPublicKey := hexutil.Encode(crypto.CompressPubkey(&publicKey))
-			require.Equal(t, walletPublicKey, "0x022f7180d4139d93e139bb54eaea8950a6d63e73c1ccbdc5a67648ca46c24d7890")
+			require.Equal(t, walletPublicKey, "0x03ff21f8e64d3a3c0198edfbb7afdc79be959432e92e2f8a1984bb436a414b8edc")
 			walletPrivateKey := hexutil.Encode(crypto.FromECDSA(privateKey))
-			require.Equal(t, walletPrivateKey, "0xed809dfbae236bef30e235f4c871736205b58cf387167ded93ebcbc20865b0ef")
+			require.Equal(t, walletPrivateKey, "0xb5a4cea271ff424d7c31dc12a3e43e401df7a40d7412a15750f3f0b6b5449a28")
 
 		}
 		t.Log(address)

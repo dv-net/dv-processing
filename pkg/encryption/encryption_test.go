@@ -9,7 +9,7 @@ import (
 
 func TestEncryptDecrypt(t *testing.T) {
 	password := "testpassword"
-	plaintext := "primary unique toss tuition defense alone artefact tube chalk wrist plunge gym vast sail boost junk fancy forest plastic raise hundred swallow weasel pepper"
+	plaintext := "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 	cipher, err := encryption.Encrypt(plaintext, password)
 	if err != nil {
 		t.Fatalf("Encrypt error: %v", err)

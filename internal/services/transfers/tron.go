@@ -2,7 +2,9 @@ package transfers
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"time"
 
 	"connectrpc.com/connect"
 	"golang.org/x/sync/errgroup"
@@ -11,7 +13,6 @@ import (
 	"github.com/dv-net/dv-processing/internal/constants"
 	"github.com/dv-net/dv-processing/pkg/errutils"
 	"github.com/dv-net/dv-processing/pkg/retry"
-	"github.com/dv-net/dv-processing/pkg/utils"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/tron"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/wconstants"
 	"github.com/dv-net/dv-processing/rpccode"
@@ -557,41 +558,21 @@ func (s *Service) processCloudDelegate(ctx context.Context, req *CreateTransferR
 		stateKeyEstimatedResources: res,
 	}
 
-	orders := utils.NewSlice[*orderv1.CreateOrderRequest]()
-
-	// Append activation order if needed
-	if res.NeedToActivate {
-		orders.Add(&orderv1.CreateOrderRequest{
-			OrderType: commonv1.OrderType_ORDER_TYPE_TRON_ADDRESS_ACTIVATION,
-			Address:   req.FromAddresses[0],
-		})
-	}
-
-	// Append bandwidth delegation order if needed
-	if !res.NeedResourcesToTransfer.Bandwidth.IsZero() {
-		orders.Add(&orderv1.CreateOrderRequest{
-			OrderType: commonv1.OrderType_ORDER_TYPE_TRON_BANDWIDTH_DELEGATION,
-			Address:   req.FromAddresses[0],
-			Duration:  durationpb.New(s.config.ResourceManager.DelegationDuration),
-			Amount:    util.Pointer(res.NeedResourcesToTransfer.Bandwidth.IntPart()),
-		})
-	}
-
-	// Append energy delegation order if needed
-	if !res.NeedResourcesToTransfer.Energy.IsZero() {
-		orders.Add(&orderv1.CreateOrderRequest{
-			OrderType: commonv1.OrderType_ORDER_TYPE_TRON_ENERGY_DELEGATION,
-			Address:   req.FromAddresses[0],
-			Duration:  durationpb.New(s.config.ResourceManager.DelegationDuration),
-			Amount:    util.Pointer(res.NeedResourcesToTransfer.Energy.IntPart()),
-		})
-	}
+	orders := cloudDelegateCreateOrders(
+		req.FromAddresses[0],
+		req.AccessToken,
+		res,
+		s.config.ResourceManager.DelegationDuration,
+	)
 
 	// If there are no orders to create, return early
-	if len(orders.GetAll()) != 0 {
+	if len(orders) != 0 {
+		if err := ensureCloudDelegateAccessToken(orders, req.AccessToken); err != nil {
+			return err
+		}
 		// Submit batch of orders to resource manager
 		batchOrders, err := s.rmanager.OrdersClient().BatchCreateOrder(ctx, connect.NewRequest(&orderv1.BatchCreateOrderRequest{
-			Orders: orders.GetAll(),
+			Orders: orders,
 		}))
 		if err != nil && connect.CodeOf(err) == connect.CodeResourceExhausted {
 			return fmt.Errorf("create orders for transfer: %w", rpccode.GetErrorByCode(rpccode.RPCCodeNotEnoughResources))
@@ -623,5 +604,56 @@ func (s *Service) processCloudDelegate(ctx context.Context, req *CreateTransferR
 		"need_activation", res.NeedToActivate,
 		"need_resources_to_activate", fmt.Sprintf("%+v", res.NeedResourcesToActivate),
 	)
+	return nil
+}
+
+var errCloudDelegateAccessTokenRequired = errors.New("cloud delegate access token is required")
+
+// cloudDelegateCreateOrders builds the resource-manager orders for a cloud delegate transfer.
+// The access token is copied onto every order and is not stored on the transfer.
+func cloudDelegateCreateOrders(
+	fromAddress string,
+	accessToken string,
+	res *tron.EstimateTransferWithExternalDelegateResourcesResponse,
+	duration time.Duration,
+) []*orderv1.CreateOrderRequest {
+	orders := make([]*orderv1.CreateOrderRequest, 0, 3)
+
+	if res.NeedToActivate {
+		orders = append(orders, &orderv1.CreateOrderRequest{
+			OrderType:   commonv1.OrderType_ORDER_TYPE_TRON_ADDRESS_ACTIVATION,
+			Address:     fromAddress,
+			AccessToken: accessToken,
+		})
+	}
+
+	if !res.NeedResourcesToTransfer.Bandwidth.IsZero() {
+		orders = append(orders, &orderv1.CreateOrderRequest{
+			OrderType:   commonv1.OrderType_ORDER_TYPE_TRON_BANDWIDTH_DELEGATION,
+			Address:     fromAddress,
+			Duration:    durationpb.New(duration),
+			Amount:      util.Pointer(res.NeedResourcesToTransfer.Bandwidth.IntPart()),
+			AccessToken: accessToken,
+		})
+	}
+
+	if !res.NeedResourcesToTransfer.Energy.IsZero() {
+		orders = append(orders, &orderv1.CreateOrderRequest{
+			OrderType:   commonv1.OrderType_ORDER_TYPE_TRON_ENERGY_DELEGATION,
+			Address:     fromAddress,
+			Duration:    durationpb.New(duration),
+			Amount:      util.Pointer(res.NeedResourcesToTransfer.Energy.IntPart()),
+			AccessToken: accessToken,
+		})
+	}
+
+	return orders
+}
+
+// ensureCloudDelegateAccessToken fails before the resource-manager call when orders need a token and none was sent.
+func ensureCloudDelegateAccessToken(orders []*orderv1.CreateOrderRequest, accessToken string) error {
+	if len(orders) != 0 && accessToken == "" {
+		return errCloudDelegateAccessTokenRequired
+	}
 	return nil
 }

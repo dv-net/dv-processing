@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning]https://semver.org/spec/v2.0.0.
 - feat: `balance_change` webhook (TON hot wallets): what a transaction has changed in the GRAM balance besides a deposit and its fee - attached, sent and returned amounts, fees of sending. With the GRAM deposits without their fees it adds up to the balance of the wallet. Needs the TON explorer and the explorer proxy that return `account_fee` and `balance_change`, and dv-merchant that knows the webhook: update them before enabling TON
 - fix: native coin transfers to never-used addresses after the Ethereum Glamsterdam hard fork (EIP-8037 raises their cost from 21000 to 204600 gas): gas top-ups of new hot wallets and withdrawals to new addresses were refused by the 150000 gas cap. The cap is 500000 now, the gas limit is always taken from the estimate of the node, the 1.5x buffer is added only for recipients with code. **Update before the hard fork**
 - fix: the gas top-up of a hot wallet is sent with its own estimate instead of the estimate of the token transfer
+- feat: create transfer accepts a cloud OAuth access token and does not store it on the transfer
+- feat: cloud delegate orders send that access token to the resource manager and are not created when it is missing
 
 ### [0.10.0] - 2026-12-18
 **Breaking: processing signs only through dv-signer.** The config needs a `signer` section, without it processing does not start. Before updating: make a dump of the database, install [dv-signer](https://github.com/dv-net/dv-signer), create its vault. After updating: `dv-signer admin join-token --addr <host:port>` on the signer host, `dv-processing signer join -c config.yaml <code>` on this one, restart processing.

@@ -729,7 +729,10 @@ type CreateRequest struct {
 	SourceTxHash *string `protobuf:"bytes,13,opt,name=source_tx_hash,json=sourceTxHash,proto3,oneof" json:"source_tx_hash,omitempty"`
 	// Owner's TOTP code. Required for withdrawals to external addresses and refunds
 	// to addresses other than the deposit sender. For refunds to the sender it skips the cooldown
-	Totp          *string `protobuf:"bytes,14,opt,name=totp,proto3,oneof" json:"totp,omitempty"`
+	Totp *string `protobuf:"bytes,14,opt,name=totp,proto3,oneof" json:"totp,omitempty"`
+	// Cloud OAuth access token for resource-manager orders of a cloud delegate transfer.
+	// Carried only on this request and not stored on the transfer.
+	AccessToken   string `protobuf:"bytes,15,opt,name=access_token,json=accessToken,proto3" json:"access_token,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -858,6 +861,13 @@ func (x *CreateRequest) GetSourceTxHash() string {
 func (x *CreateRequest) GetTotp() string {
 	if x != nil && x.Totp != nil {
 		return *x.Totp
+	}
+	return ""
+}
+
+func (x *CreateRequest) GetAccessToken() string {
+	if x != nil {
+		return x.AccessToken
 	}
 	return ""
 }
@@ -1446,7 +1456,7 @@ const file_processing_transfer_v1_transfer_proto_rawDesc = "" +
 	"\v_updated_atB\x11\n" +
 	"\x0f_source_tx_hashB\x10\n" +
 	"\x0e_execute_afterB\x1a\n" +
-	"\x18_two_factor_confirmed_at\"\xd9\x04\n" +
+	"\x18_two_factor_confirmed_at\"\xfc\x04\n" +
 	"\rCreateRequest\x12\x19\n" +
 	"\bowner_id\x18\x01 \x01(\tR\aownerId\x12\x1d\n" +
 	"\n" +
@@ -1465,7 +1475,8 @@ const file_processing_transfer_v1_transfer_proto_rawDesc = "" +
 	"\afee_max\x18\v \x01(\tH\x03R\x06feeMax\x88\x01\x01\x12A\n" +
 	"\apurpose\x18\f \x01(\x0e2'.processing.transfer.v1.TransferPurposeR\apurpose\x12)\n" +
 	"\x0esource_tx_hash\x18\r \x01(\tH\x04R\fsourceTxHash\x88\x01\x01\x12\x17\n" +
-	"\x04totp\x18\x0e \x01(\tH\x05R\x04totp\x88\x01\x01B\t\n" +
+	"\x04totp\x18\x0e \x01(\tH\x05R\x04totp\x88\x01\x01\x12!\n" +
+	"\faccess_token\x18\x0f \x01(\tR\vaccessTokenB\t\n" +
 	"\a_amountB\a\n" +
 	"\x05_kindB\x06\n" +
 	"\x04_feeB\n" +

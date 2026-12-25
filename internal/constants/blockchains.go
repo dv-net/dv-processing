@@ -106,6 +106,9 @@ var minConfirmations = map[wconstants.BlockchainType]uint64{
 	wconstants.BlockchainTypeLitecoin:    1,
 	wconstants.BlockchainTypeBitcoinCash: 1,
 	wconstants.BlockchainTypeDogecoin:    1,
+
+	// TON: the explorer reads blocks committed to the masterchain, they are final
+	wconstants.BlockchainTypeTON: 1,
 }
 
 var releaseBlockTime = map[wconstants.BlockchainType]time.Duration{
@@ -116,6 +119,7 @@ var releaseBlockTime = map[wconstants.BlockchainType]time.Duration{
 	wconstants.BlockchainTypeArbitrum:          250 * time.Millisecond,
 	wconstants.BlockchainTypeOptimism:          2 * time.Second,
 	wconstants.BlockchainTypeLinea:             2*time.Second + time.Millisecond*500,
+	wconstants.BlockchainTypeTON:               3 * time.Second,
 }
 
 func GetMinConfirmations(blockchain wconstants.BlockchainType) uint64 {

@@ -27,7 +27,7 @@ import (
 func TestE2ECreateSealed(t *testing.T) {
 	conf := e2eConfig(t)
 	ctx := context.Background()
-	rem, err := remote.New(conf, keyIDs{}, map[wconstants.BlockchainType]uint64{wconstants.BlockchainTypeEthereum: 1})
+	rem, err := remote.New(conf, keyIDs{}, remote.Networks{EVMChainIDs: map[wconstants.BlockchainType]uint64{wconstants.BlockchainTypeEthereum: 1}})
 	require.NoError(t, err)
 
 	entropy, err := bip39.NewEntropy(256)

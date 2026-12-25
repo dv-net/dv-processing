@@ -17,6 +17,18 @@ from transfers
 where tx_hash = $1
   and owner_id = $2;
 
+-- name: ExistsUndeliveredTON :one
+-- a sent TON transfer whose transaction is not known yet: tx_hash is the hash of its message
+select exists(select 1
+              from transfers
+              where owner_id = $1
+                and blockchain = 'ton'
+                and status = 'processing'
+                and tx_hash is not null
+                and sqlc.arg(from_address)::varchar = any (from_addresses)
+                and sqlc.arg(to_address)::varchar = any (to_addresses)
+                and lower(asset_identifier) = lower(sqlc.arg(asset_identifier)::varchar));
+
 -- name: ExistsByTxHashAndOwnerID :one
 select exists(select 1 from transfers where tx_hash = $1 and owner_id = $2);
 

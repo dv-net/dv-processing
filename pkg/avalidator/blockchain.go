@@ -10,4 +10,5 @@ const (
 	BlockchainTypeBinanceSmartChain string = "bsc"
 	BlockchainTypePolygon           string = "polygon"
 	BlockchainTypeArbitrum          string = "arbitrum"
+	BlockchainTypeTON               string = "ton"
 )

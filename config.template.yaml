@@ -152,6 +152,8 @@ blockchain:
     enabled: false
     network: mainnet
     backfill_threshold_blocks: 0
+    node:
+      address: https://node-ton.dv.net
 resource_manager:
   enabled: true
   connect:

@@ -75,14 +75,10 @@ func (s GenerateAddressData) AddressPubKey() (string, error) {
 }
 
 func (s WalletSDK) GenerateAddress(addressType AddressType, mnemonic, passphrase string, sequenceNumber uint32) (*GenerateAddressData, error) {
-	// Check mnemonic and passphrase
+	// Check mnemonic, the passphrase is optional
 	if !bip39.IsMnemonicValid(mnemonic) {
 		return nil, fmt.Errorf("invalid mnemonic")
 	}
-
-	// if passphrase == "" {
-	// 	return nil, fmt.Errorf("passphrase is required")
-	// }
 
 	if err := addressType.Validate(); err != nil {
 		return nil, err

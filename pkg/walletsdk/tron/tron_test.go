@@ -27,7 +27,7 @@ func Test_GenerateAddresses(t *testing.T) {
 	for i := range 5 {
 		addr, _, _, err := tron.WalletPubKeyHash(mnemonic, passphrase, uint32(i))
 		if err != nil {
-			t.Fatalf("failed to generate addresss: %v", err)
+			t.Fatalf("failed to generate address: %v", err)
 		}
 
 		fmt.Println(addr)
@@ -84,7 +84,7 @@ func TestAddressSecret(t *testing.T) {
 }
 
 func TestGetAllChainParams(t *testing.T) {
-	tc, err := tronClient(tronNodeGRPCAddr)
+	tc, err := tronClient(nodeAddr(t))
 	require.NoError(t, err)
 
 	params, err := tc.Client.GetChainParameters(context.Background(), &api.EmptyMessage{})
@@ -95,14 +95,7 @@ func TestGetAllChainParams(t *testing.T) {
 }
 
 func TestIsAccountActivated(t *testing.T) {
-	tr, err := newTronSDK(tronNodeGRPCAddr)
-	require.NoError(t, err)
-
-	ctx := testutils.GetContext()
-
-	err = tr.Start(ctx)
-	require.NoError(t, err)
-	defer tr.Stop(ctx)
+	tr := startNodeSDK(t)
 
 	tests := []struct {
 		address     string

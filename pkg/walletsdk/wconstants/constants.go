@@ -35,9 +35,8 @@ const (
 	BlockchainTypeTON BlockchainType = "ton"
 )
 
-// AllBlockchains lists the blockchains every owner gets a processing wallet in.
-// TON is left out: dv-signer has no account key for it, so its addresses cannot be
-// derived without the seed, and creating an owner would fail.
+// AllBlockchains lists every supported blockchain. Owners get processing wallets in
+// config.Blockchain.WalletBlockchains: all of them, TON only when it is enabled.
 var AllBlockchains = Blockchains{
 	BlockchainTypeTron,
 	BlockchainTypeEthereum,
@@ -50,6 +49,7 @@ var AllBlockchains = Blockchains{
 	BlockchainTypeLitecoin,
 	BlockchainTypeBitcoinCash,
 	BlockchainTypeDogecoin,
+	BlockchainTypeTON,
 }
 
 // Validate checks if the blockchain type is valid
@@ -145,5 +145,5 @@ func (b BlockchainType) IsBitcoinLike() bool {
 }
 
 func (b BlockchainType) IsSystemTransactionsSupported() bool {
-	return b.IsEVM() || b == BlockchainTypeTron
+	return b.IsEVM() || b == BlockchainTypeTron || b == BlockchainTypeTON
 }

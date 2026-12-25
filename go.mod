@@ -9,7 +9,7 @@ require (
 	github.com/btcsuite/btcd/btcec/v2 v2.3.5-0.20250213152832-bb52d7d78d9c
 	github.com/btcsuite/btcd/btcutil v1.1.7-0.20250213152832-bb52d7d78d9c
 	github.com/btcsuite/btcd/chaincfg/chainhash v1.1.1-0.20250213152832-bb52d7d78d9c
-	github.com/dv-net/dv-proto v0.5.8
+	github.com/dv-net/dv-proto v0.5.10
 	github.com/dv-net/dv-signer v0.0.1
 	github.com/dv-net/go-bip39 v1.1.1
 	github.com/dv-net/mx v0.1.3
@@ -47,6 +47,7 @@ require (
 	github.com/tidwall/gjson v1.18.0
 	github.com/urfave/cli/v2 v2.27.6
 	github.com/urfave/cli/v3 v3.14.0
+	github.com/xssnick/tonutils-go v1.19.1
 	go.akshayshah.org/connectproto v0.6.0
 	go.uber.org/zap v1.27.0
 	golang.org/x/crypto v0.60.0
@@ -57,6 +58,7 @@ require (
 
 require (
 	connectrpc.com/grpcreflect v1.3.0 // indirect
+	filippo.io/edwards25519 v1.2.0 // indirect
 	github.com/Microsoft/go-winio v0.6.2 // indirect
 	github.com/ProjectZKM/Ziren/crates/go-runtime/zkvm_runtime v0.0.0-20251001021608-1fe7b43fc4d6 // indirect
 	github.com/beorn7/perks v1.0.1 // indirect
@@ -101,6 +103,7 @@ require (
 	github.com/mitchellh/go-homedir v1.1.0 // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/pborman/uuid v1.2.1 // indirect
+	github.com/pierrec/lz4/v4 v4.1.28 // indirect
 	github.com/pkg/errors v0.9.1 // indirect
 	github.com/prometheus/client_model v0.6.2 // indirect
 	github.com/prometheus/common v0.63.0 // indirect

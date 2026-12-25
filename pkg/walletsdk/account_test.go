@@ -45,6 +45,9 @@ func TestAddressFromAccountParity(t *testing.T) {
 
 			for _, key := range keys {
 				for _, blockchain := range wconstants.AllBlockchains {
+					if !walletsdk.HasAccountKey(blockchain) {
+						continue
+					}
 					chain, err := walletsdk.AccountChainOf(blockchain)
 					require.NoError(t, err)
 					if chain != key.Chain {
@@ -72,8 +75,12 @@ func TestAccountKeysSet(t *testing.T) {
 	keys, err := sdk.AccountKeys("abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about", "")
 	require.NoError(t, err)
 
-	// every blockchain has an account key for its default and hot wallet address types
+	// every blockchain but TON has an account key for its default and hot wallet address types
 	for _, blockchain := range wconstants.AllBlockchains {
+		if blockchain == wconstants.BlockchainTypeTON {
+			require.False(t, walletsdk.HasAccountKey(blockchain))
+			continue
+		}
 		chain, err := walletsdk.AccountChainOf(blockchain)
 		require.NoError(t, err)
 

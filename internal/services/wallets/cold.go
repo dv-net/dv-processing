@@ -52,6 +52,18 @@ type CreateColdWalletParams struct {
 
 // Create creates a cold wallet
 func (s *ColdWallets) Create(ctx context.Context, params CreateColdWalletParams, opts ...repos.Option) (*models.ColdWallet, error) {
+	// a TON address has several forms: dv-signer attests and transfers compare the one
+	// wallets are stored in
+	if params.Blockchain == wconstants.BlockchainTypeTON {
+		if !s.sdk.TON.ValidateAddress(params.Address) {
+			return nil, fmt.Errorf("invalid address: %s", params.Address)
+		}
+		var err error
+		if params.Address, err = s.sdk.TON.NormalizeAddress(params.Address); err != nil {
+			return nil, err
+		}
+	}
+
 	createParams := repo_wallets_cold.CreateParams{
 		Blockchain: params.Blockchain,
 		OwnerID:    params.OwnerID,

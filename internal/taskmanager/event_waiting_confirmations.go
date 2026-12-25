@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/dv-net/dv-processing/internal/constants"
 	"github.com/dv-net/dv-processing/internal/eproxy"
@@ -30,6 +31,8 @@ func isHistoricalStateUnavailableErr(err error) bool {
 }
 
 const JobKindWebhookWaitingConfirmations = "waiting_confirmations"
+
+const tonDeliveryPollInterval = 3 * time.Second
 
 type WebhookWaitingConfirmationsArgs struct {
 	Blockchain             wconstants.BlockchainType `json:"blockchain"`
@@ -259,6 +262,18 @@ func (s *WebhookWaitingConfirmationsWorker) Work(ctx context.Context, job *river
 	if job.Args.Blockchain.IsEVM() && job.Args.WebhookKind == models.WebhookKindDeposit {
 		if err := s.verifyEVMDepositBalanceDelta(ctx, job, tx, event); err != nil {
 			return err
+		}
+	}
+
+	// the transfer gets the hash of the transaction only after its delivery is noticed: without it
+	// the webhook would have no request id
+	if job.Args.Blockchain == wconstants.BlockchainTypeTON && job.Args.WebhookKind == models.WebhookKindTransfer {
+		pending, err := s.bs.Transfers().IsTONDeliveryPending(ctx, job.Args.OwnerID, job.Args.Hash, event)
+		if err != nil {
+			return err
+		}
+		if pending {
+			return river.JobSnooze(tonDeliveryPollInterval)
 		}
 	}
 

@@ -243,3 +243,15 @@ func (q *Queries) UpdateStatus(ctx context.Context, iD uuid.UUID, status models.
 	_, err := q.db.Exec(ctx, updateStatus, iD, status)
 	return err
 }
+
+const updateTxHash = `-- name: UpdateTxHash :exec
+UPDATE transfer_transactions
+SET tx_hash = $2, updated_at = now()
+WHERE id = $1
+`
+
+// replaces the hash of a TON message with the hash of the transaction that delivered it
+func (q *Queries) UpdateTxHash(ctx context.Context, iD uuid.UUID, txHash string) error {
+	_, err := q.db.Exec(ctx, updateTxHash, iD, txHash)
+	return err
+}

@@ -126,20 +126,20 @@ func TestSLIP10Ed25519SpecVector(t *testing.T) {
 // TestPrintWallets prints the keys and addresses derived from the test mnemonics.
 // Run: go test ./pkg/walletsdk/ton/ -run TestPrintWallets -v
 func TestPrintWallets(t *testing.T) {
-	for _, testnet := range []bool{false, true} {
-		sdk := NewWalletSDK(testnet)
+	for _, chainParams := range []*ChainParams{&MainNetParams, &TestNetParams} {
+		sdk := NewWalletSDK(chainParams)
 
 		for _, v := range walletVectors {
 			priv, addr, err := sdk.GenerateKey(v.mnemonic, v.passphrase, v.sequence)
 			require.NoError(t, err)
 
-			t.Logf("words=%d testnet=%v passphrase=%q sequence=%d\n"+
+			t.Logf("words=%d network=%s passphrase=%q sequence=%d\n"+
 				"  private key: %s\n"+
 				"  public key:  %s\n"+
 				"  address:     %s\n"+
 				"  bounceable:  %s\n"+
 				"  raw:         %s",
-				len(strings.Fields(v.mnemonic)), testnet, v.passphrase, v.sequence,
+				len(strings.Fields(v.mnemonic)), chainParams.Name, v.passphrase, v.sequence,
 				hex.EncodeToString(priv.Seed()),
 				hex.EncodeToString(priv.Public().(ed25519.PublicKey)),
 				addr.String(),
@@ -151,7 +151,7 @@ func TestPrintWallets(t *testing.T) {
 }
 
 func TestWalletMainnet(t *testing.T) {
-	sdk := NewWalletSDK(false)
+	sdk := NewWalletSDK(&MainNetParams)
 
 	for _, v := range walletVectors {
 		addr, err := sdk.AddressWallet(v.mnemonic, v.passphrase, v.sequence)
@@ -178,7 +178,7 @@ func TestWalletMainnet(t *testing.T) {
 }
 
 func TestWalletTestnet(t *testing.T) {
-	sdk := NewWalletSDK(true)
+	sdk := NewWalletSDK(&TestNetParams)
 
 	for _, v := range walletVectors {
 		addr, err := sdk.AddressWallet(v.mnemonic, v.passphrase, v.sequence)
@@ -192,7 +192,7 @@ func TestWalletTestnet(t *testing.T) {
 }
 
 func TestAddressMismatch(t *testing.T) {
-	sdk := NewWalletSDK(false)
+	sdk := NewWalletSDK(&MainNetParams)
 
 	_, err := sdk.AddressSecret(walletVectors[1].mainnet, testMnemonic12, "", 0)
 	require.ErrorIs(t, err, ErrAddressMismatch)
@@ -206,7 +206,7 @@ func TestAddressMismatch(t *testing.T) {
 }
 
 func TestInvalidMnemonic(t *testing.T) {
-	sdk := NewWalletSDK(false)
+	sdk := NewWalletSDK(&MainNetParams)
 
 	for _, mnemonic := range []string{
 		"",
@@ -223,7 +223,7 @@ func TestInvalidMnemonic(t *testing.T) {
 
 func TestValidateAddress(t *testing.T) {
 	v := walletVectors[0]
-	mainnet, testnet := NewWalletSDK(false), NewWalletSDK(true)
+	mainnet, testnet := NewWalletSDK(&MainNetParams), NewWalletSDK(&TestNetParams)
 
 	for _, addr := range []string{v.mainnet, v.mainnetB, v.raw} {
 		require.True(t, ValidateAddress(addr), addr)

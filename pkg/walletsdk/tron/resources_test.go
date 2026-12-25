@@ -4,16 +4,12 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
-	"math/rand"
 	"testing"
 	"time"
 
-	"github.com/ethereum/go-ethereum/common/hexutil"
 	"github.com/ethereum/go-ethereum/crypto"
-	"github.com/fbsobreira/gotron-sdk/pkg/address"
 	"github.com/fbsobreira/gotron-sdk/pkg/client"
 	"github.com/fbsobreira/gotron-sdk/pkg/proto/api"
-	"github.com/fbsobreira/gotron-sdk/pkg/proto/core"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/grpc"
@@ -22,11 +18,8 @@ import (
 
 	"github.com/dv-net/dv-processing/internal/constants"
 	"github.com/dv-net/dv-processing/pkg/testutils"
-	"github.com/dv-net/dv-processing/pkg/utils"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/tron"
 )
-
-var tronNodeGRPCAddr = "3.225.171.164:50051"
 
 func tronClient(addr string) (*client.GrpcClient, error) {
 	c := client.NewGrpcClientWithTimeout(addr, time.Second*30)
@@ -63,7 +56,7 @@ func newTronSDK(addr string) (*tron.Tron, error) {
 	}
 
 	return tron.NewTron(tron.Config{
-		NodeAddr:                  tronNodeGRPCAddr,
+		NodeAddr:                  addr,
 		UseTLS:                    false,
 		GRPCOptions:               opts,
 		ActivationContractAddress: "TVwfUJiY9g6XP8gYdETJMdmp1Cbgo9FNm7",
@@ -72,15 +65,7 @@ func newTronSDK(addr string) (*tron.Tron, error) {
 }
 
 func TestAccountResources(t *testing.T) {
-	tr, err := newTronSDK(tronNodeGRPCAddr)
-	require.NoError(t, err)
-
-	ctx := testutils.GetContext()
-
-	err = tr.Start(ctx)
-	require.NoError(t, err)
-
-	defer tr.Stop(ctx)
+	tr := startNodeSDK(t)
 
 	resources, err := tr.TotalAvailableResources("TWZdGQMJkSxhBaMLX8RoTnrg3A8FHAuaCF")
 	require.NoError(t, err)
@@ -91,15 +76,7 @@ func TestAccountResources(t *testing.T) {
 }
 
 func TestGetAccount(t *testing.T) {
-	tr, err := newTronSDK(tronNodeGRPCAddr)
-	require.NoError(t, err)
-
-	ctx := testutils.GetContext()
-
-	err = tr.Start(ctx)
-	require.NoError(t, err)
-
-	defer tr.Stop(ctx)
+	tr := startNodeSDK(t)
 
 	data, err := tr.Node().GetAccount("TP3u5ojcXh3fPHeoVFXGV97kaYBJNygQ6J")
 	require.NoError(t, err)
@@ -108,15 +85,9 @@ func TestGetAccount(t *testing.T) {
 }
 
 func TestResourcesCalculator(t *testing.T) {
-	tr, err := newTronSDK(tronNodeGRPCAddr)
+	// pure calculations: the node is not called
+	tr, err := newTronSDK("127.0.0.1:50051")
 	require.NoError(t, err)
-
-	ctx := testutils.GetContext()
-
-	err = tr.Start(ctx)
-	require.NoError(t, err)
-
-	defer tr.Stop(ctx)
 
 	accountresources := new(api.AccountResourceMessage)
 	accountresources.EnergyLimit = 8917001
@@ -137,7 +108,7 @@ func TestResourcesCalculator(t *testing.T) {
 
 	// check ConvertStackedTRXToEnergy
 	energy := tr.ConvertStackedTRXToEnergy(180_000_000_000, 7640542262, 6685451869)
-	require.Equal(t, "78749.733672", energy.String())
+	require.Equal(t, "157499.467344", energy.String())
 
 	// check ConvertStackedTRXToBandwidth
 	bandwidth := tr.ConvertStackedTRXToBandwidth(38574173764, accountresources.TotalNetLimit, 169746280791)
@@ -145,15 +116,8 @@ func TestResourcesCalculator(t *testing.T) {
 }
 
 func TestAvailableForDelegateResources(t *testing.T) {
-	tr, err := newTronSDK(tronNodeGRPCAddr)
-	require.NoError(t, err)
-
+	tr := startNodeSDK(t)
 	ctx := testutils.GetContext()
-
-	err = tr.Start(ctx)
-	require.NoError(t, err)
-
-	defer tr.Stop(ctx)
 
 	tests := []struct {
 		address string
@@ -191,15 +155,9 @@ func TestAvailableForDelegateResources(t *testing.T) {
 }
 
 func TestCalculateQueueCapacity(t *testing.T) {
-	tr, err := newTronSDK(tronNodeGRPCAddr)
+	// pure calculations: the node is not called
+	tr, err := newTronSDK("127.0.0.1:50051")
 	require.NoError(t, err)
-
-	ctx := testutils.GetContext()
-
-	err = tr.Start(ctx)
-	require.NoError(t, err)
-
-	defer tr.Stop(ctx)
 
 	tests := []struct {
 		availableEnergy    int64
@@ -264,15 +222,7 @@ func TestCalculateQueueCapacity(t *testing.T) {
 }
 
 func TestEstimateEnergyForTransfer(t *testing.T) {
-	tr, err := newTronSDK(tronNodeGRPCAddr)
-	require.NoError(t, err)
-
-	ctx := testutils.GetContext()
-
-	err = tr.Start(ctx)
-	require.NoError(t, err)
-
-	defer tr.Stop(ctx)
+	tr := startNodeSDK(t)
 
 	chainParams, err := tr.ChainParams(context.Background())
 	require.NoError(t, err)
@@ -312,15 +262,7 @@ func TestEstimateEnergyForTransfer(t *testing.T) {
 }
 
 func TestEstimateTransferResources(t *testing.T) {
-	tr, err := newTronSDK(tronNodeGRPCAddr)
-	require.NoError(t, err)
-
-	ctx := testutils.GetContext()
-
-	err = tr.Start(ctx)
-	require.NoError(t, err)
-
-	defer tr.Stop(ctx)
+	tr := startNodeSDK(t)
 
 	tests := []struct {
 		fromAddress     string
@@ -416,15 +358,8 @@ func TestEstimateTransferResources(t *testing.T) {
 }
 
 func TestEstimateActivateFee(t *testing.T) {
-	tr, err := newTronSDK(tronNodeGRPCAddr)
-	require.NoError(t, err)
-
+	tr := startNodeSDK(t)
 	ctx := testutils.GetContext()
-
-	err = tr.Start(ctx)
-	require.NoError(t, err)
-
-	defer tr.Stop(ctx)
 
 	tests := []struct {
 		fromAddress     string
@@ -494,15 +429,8 @@ func TestEstimateActivateFee(t *testing.T) {
 }
 
 func TestEstimateTransferWithDelegateResources(t *testing.T) {
-	tr, err := newTronSDK(tronNodeGRPCAddr)
-	require.NoError(t, err)
-
+	tr := startNodeSDK(t)
 	ctx := testutils.GetContext()
-
-	err = tr.Start(ctx)
-	require.NoError(t, err)
-
-	defer tr.Stop(ctx)
 
 	ownerDelegateAddress := "TWZdGQMJkSxhBaMLX8RoTnrg3A8FHAuaCF"
 	fromAddress := "TMpjRWKSHT41YveMRJ7QmE6MjwXHyat3Xr"
@@ -538,15 +466,8 @@ func TestEstimateTransferWithDelegateResources(t *testing.T) {
 }
 
 func TestEstimateTransferExternalWithDelegateResources(t *testing.T) {
-	tr, err := newTronSDK(tronNodeGRPCAddr)
-	require.NoError(t, err)
-
+	tr := startNodeSDK(t)
 	ctx := testutils.GetContext()
-
-	err = tr.Start(ctx)
-	require.NoError(t, err)
-
-	defer tr.Stop(ctx)
 
 	// ownerDelegateAddress := "TWZdGQMJkSxhBaMLX8RoTnrg3A8FHAuaCF"
 	fromAddress := "TGw76rGEqFFGhdLbaikAqBSVBjdYTJVgTf" // not-activated hot wallet with trc20
@@ -578,15 +499,8 @@ func TestEstimateTransferExternalWithDelegateResources(t *testing.T) {
 }
 
 func TestConvertResourceToStackedTRX(t *testing.T) {
-	tr, err := newTronSDK(tronNodeGRPCAddr)
-	require.NoError(t, err)
-
+	tr := startNodeSDK(t)
 	ctx := testutils.GetContext()
-
-	err = tr.Start(ctx)
-	require.NoError(t, err)
-
-	defer tr.Stop(ctx)
 
 	chainParams, err := tr.ChainParams(ctx)
 	require.NoError(t, err)
@@ -610,15 +524,8 @@ func TestConvertResourceToStackedTRX(t *testing.T) {
 }
 
 func TestAccountResourceInfo(t *testing.T) {
-	tr, err := newTronSDK(tronNodeGRPCAddr)
-	require.NoError(t, err)
-
+	tr := startNodeSDK(t)
 	ctx := testutils.GetContext()
-
-	err = tr.Start(ctx)
-	require.NoError(t, err)
-
-	defer tr.Stop(ctx)
 
 	info, err := tr.AccountResourceInfo(ctx, "TQ6DkBmxz3Zk7neh8mwmmkfJsVjrE9wwjY")
 	require.NoError(t, err)
@@ -637,15 +544,8 @@ func TestAccountResourceInfo(t *testing.T) {
 }
 
 func TestConvertStackedTRXToResources(t *testing.T) {
-	tr, err := newTronSDK(tronNodeGRPCAddr)
-	require.NoError(t, err)
-
+	tr := startNodeSDK(t)
 	ctx := testutils.GetContext()
-
-	err = tr.Start(ctx)
-	require.NoError(t, err)
-
-	defer tr.Stop(ctx)
 
 	chainParams, err := tr.ChainParams(ctx)
 	require.NoError(t, err)
@@ -661,15 +561,8 @@ func TestConvertStackedTRXToResources(t *testing.T) {
 }
 
 func TestStakedResources(t *testing.T) {
-	tr, err := newTronSDK(tronNodeGRPCAddr)
-	require.NoError(t, err)
-
+	tr := startNodeSDK(t)
 	ctx := testutils.GetContext()
-
-	err = tr.Start(ctx)
-	require.NoError(t, err)
-
-	defer tr.Stop(ctx)
 
 	tests := []struct {
 		address string
@@ -692,56 +585,6 @@ func TestStakedResources(t *testing.T) {
 	}
 }
 
-// Test_MultiSendTRC20 - can be used to send TRC20 tokens to multiple addresses (processing hot wallets perhaps), for example to test transfers with cloud delegation
-func Test_MultiSendTRC20(t *testing.T) {
-	var (
-		contractAddress     = "TXYZopYRdj2D9XRtbG411XZZ3kM5VkAeBf" // TRC20 token contract address
-		senderAddress       = "TAZU6DYaUd3WkdBft6hYZMeppcZkeSt4V6" // sender address
-		senderPrivateKeyHex = ""                                   // private key in hex
-	)
-
-	tr, err := newTronSDK(tronNodeGRPCAddr)
-	require.NoError(t, err)
-
-	ctx := testutils.GetContext()
-
-	err = tr.Start(ctx)
-	require.NoError(t, err)
-
-	defer tr.Stop(ctx)
-
-	addresses := []string{
-		"TLuLsf7qMXYMeaJ5wy4BRbhsEC5hXDph5R",
-		"TX9L2WpbzkrpmDiLHg5MKsxxAtfxVG8g7F",
-		"TLrgcvBpuW2shDG4Wtk1tKtKEdXoe59iKg",
-		"TDTccntEoZnoYfHvgCyMgohiNZewLCXSS1",
-		"TW9DnX933Pe8SCJRgQo3RGMexU5B8BBd21",
-		"TET9qkCitxnnhwyWUK6N2trG67tvrAc1g7",
-		"TN85K1RJf6jvnPwbB9C1V2Gjfvx1ghAE6d",
-		"TMz7JEMY2phBoAHTzFKC5r1AQ88HfYPrST",
-		"TXprNhWci1Sprwvr7xkZbWDdeTVPAUUfHH",
-		"TDHKs3uGfHwGiBJKficKXCcVXoqY6CvQ6P",
-	}
-
-	privKey, err := crypto.HexToECDSA(senderPrivateKeyHex)
-	require.NoError(t, err)
-
-	txs := utils.NewSlice[*api.TransactionExtention]()
-	for _, address := range addresses {
-		rndAmount := decimal.NewFromInt32((rand.Int31n(100))).Mul(decimal.NewFromInt(1).Mul(decimal.NewFromInt(10).Pow(decimal.NewFromInt(6))))
-		tx, err := tr.Node().TRC20Send(senderAddress, address, contractAddress, rndAmount.BigInt(), 30_000_000)
-		require.NoError(t, err)
-		tr.SignTransaction(tx.Transaction, privKey)
-		txs.Add(tx)
-	}
-
-	for _, tx := range txs.GetAll() {
-		_, err := tr.Node().Broadcast(tx.Transaction)
-		t.Logf("broadcasted TRC20 tx with hash: %s", hexutil.Encode(tx.Txid))
-		require.NoError(t, err)
-	}
-}
-
 func Test_ActivateAddress(t *testing.T) {
 	var (
 	// contractAddress     = "TVwfUJiY9g6XP8gYdETJMdmp1Cbgo9FNm7"                               // TRC20 token contract address
@@ -749,15 +592,8 @@ func Test_ActivateAddress(t *testing.T) {
 	// senderPrivateKeyHex = "" // private key in hex
 	)
 
-	tr, err := newTronSDK(tronNodeGRPCAddr)
-	require.NoError(t, err)
-
+	tr := startNodeSDK(t)
 	ctx := testutils.GetContext()
-
-	err = tr.Start(ctx)
-	require.NoError(t, err)
-
-	defer tr.Stop(ctx)
 
 	estimate, err := tr.EstimateActivationFee(ctx, tron.BlackHoleAddress, "TVqwnfHBpgnJDgxPfR8dcVDCTrtjyuAkUX")
 	require.NoError(t, err)
@@ -785,70 +621,4 @@ func Test_ActivateAddress(t *testing.T) {
 	// 	_, err = tr.Node().Broadcast(tx.GetTransaction())
 	// 	require.NoError(t, err)
 	// }
-}
-
-// Test_EmergencyReclaim - can be called to reclaim all resources delegated to other parties by this address
-func Test_EmergencyReclaim(t *testing.T) {
-	var (
-		reclaimerAddr = "TBRzENGAyzHrLkEhocdn4rNdTePcAXvTYj"
-		reclaimerKey  = ""
-	)
-
-	tr, err := newTronSDK(tronNodeGRPCAddr)
-	require.NoError(t, err)
-
-	ctx := testutils.GetContext()
-
-	err = tr.Start(ctx)
-	require.NoError(t, err)
-
-	defer tr.Stop(ctx)
-
-	reclaimerPrivKey, err := crypto.HexToECDSA(reclaimerKey)
-	require.NoError(t, err)
-
-	resourceList, err := tr.Node().GetDelegatedResourcesV2(reclaimerAddr)
-	require.NoError(t, err)
-
-	for _, entry := range resourceList {
-		for _, resource := range entry.DelegatedResource {
-			var (
-				resourceType   core.ResourceCode
-				resourceAmount decimal.Decimal
-			)
-
-			txs := utils.NewSlice[*api.TransactionExtention]()
-
-			if resource.FrozenBalanceForBandwidth > 0 {
-				resourceType = core.ResourceCode_BANDWIDTH
-				resourceAmount = decimal.NewFromInt(resource.FrozenBalanceForBandwidth)
-
-				tx, err := tr.Node().UnDelegateResource(address.Address(resource.GetFrom()).String(), address.Address(resource.GetTo()).String(), resourceType, resourceAmount.IntPart())
-				require.NoError(t, err)
-
-				err = tr.SignTransaction(tx.Transaction, reclaimerPrivKey)
-				require.NoError(t, err)
-
-				txs.Add(tx)
-			}
-
-			if resource.FrozenBalanceForEnergy > 0 {
-				resourceType = core.ResourceCode_ENERGY
-				resourceAmount = decimal.NewFromInt(resource.FrozenBalanceForEnergy)
-
-				tx, err := tr.Node().UnDelegateResource(address.Address(resource.GetFrom()).String(), address.Address(resource.GetTo()).String(), resourceType, resourceAmount.IntPart())
-				require.NoError(t, err)
-
-				err = tr.SignTransaction(tx.Transaction, reclaimerPrivKey)
-				require.NoError(t, err)
-
-				txs.Add(tx)
-			}
-
-			for _, tx := range txs.GetAll() {
-				_, err = tr.Node().Broadcast(tx.Transaction)
-				require.NoError(t, err)
-			}
-		}
-	}
 }

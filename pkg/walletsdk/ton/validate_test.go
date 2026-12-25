@@ -7,8 +7,8 @@ import (
 )
 
 func TestNormalizeAddress(t *testing.T) {
-	for _, testnet := range []bool{false, true} {
-		sdk := NewWalletSDK(testnet)
+	for _, chainParams := range []*ChainParams{&MainNetParams, &TestNetParams} {
+		sdk := NewWalletSDK(chainParams)
 		stored, err := sdk.AddressWallet(testMnemonic12, "", 0)
 		require.NoError(t, err)
 
@@ -18,18 +18,18 @@ func TestNormalizeAddress(t *testing.T) {
 		bounceable := addr
 		bounceable.Bounceable = true
 		otherNetwork := addr
-		otherNetwork.TestOnly = !testnet
+		otherNetwork.TestOnly = !chainParams.TestOnly
 
 		for _, in := range []string{stored, addr.RawString(), bounceable.String(), otherNetwork.String()} {
 			got, err := sdk.NormalizeAddress(in)
 			require.NoError(t, err, in)
-			require.Equal(t, stored, got, "testnet=%v input=%s", testnet, in)
+			require.Equal(t, stored, got, "network=%s input=%s", chainParams.Name, in)
 		}
 	}
 
-	_, err := NewWalletSDK(false).NormalizeAddress("not-an-address")
+	_, err := NewWalletSDK(&MainNetParams).NormalizeAddress("not-an-address")
 	require.ErrorIs(t, err, ErrInvalidAddress)
 
-	_, err = NewWalletSDK(false).NormalizeAddress("5:" + "00000000000000000000000000000000000000000000000000000000000000ff")
+	_, err = NewWalletSDK(&MainNetParams).NormalizeAddress("5:" + "00000000000000000000000000000000000000000000000000000000000000ff")
 	require.ErrorIs(t, err, ErrInvalidAddress)
 }

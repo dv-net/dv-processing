@@ -13,9 +13,6 @@ const (
 	// coinType is the SLIP-0044 coin type for TON.
 	coinType uint32 = 607
 
-	mainnetGlobalID int32 = -239
-	testnetGlobalID int32 = -3
-
 	// basechain is the workchain all deposit wallets live in.
 	basechain int8 = 0
 )
@@ -35,13 +32,16 @@ var (
 )
 
 type WalletSDK struct {
-	testnet bool
+	chainParams *ChainParams
 }
 
 // NewWalletSDK creates a new WalletSDK instance. Wallets are v5r1 in the basechain.
-func NewWalletSDK(testnet bool) *WalletSDK {
-	return &WalletSDK{testnet: testnet}
+func NewWalletSDK(chainParams *ChainParams) *WalletSDK {
+	return &WalletSDK{chainParams: chainParams}
 }
+
+// ChainParams returns the network parameters of the SDK.
+func (s *WalletSDK) ChainParams() *ChainParams { return s.chainParams }
 
 // DerivationPath returns the SLIP-0010 path m/44'/607'/sequence' (all hardened).
 // This is the path Tonkeeper, OKX and Trust Wallet use when importing a BIP39 mnemonic,
@@ -72,15 +72,10 @@ func (s *WalletSDK) GenerateKey(mnemonic string, passphrase string, sequence uin
 
 // WalletAddress computes the wallet v5r1 address for the public key.
 func (s *WalletSDK) WalletAddress(pub ed25519.PublicKey) Address {
-	globalID := mainnetGlobalID
-	if s.testnet {
-		globalID = testnetGlobalID
-	}
-
 	return Address{
 		Workchain: basechain,
-		Hash:      walletV5R1StateInitHash(pub, basechain, globalID, 0),
-		TestOnly:  s.testnet,
+		Hash:      walletV5R1StateInitHash(pub, basechain, s.chainParams.GlobalID, 0),
+		TestOnly:  s.chainParams.TestOnly,
 	}
 }
 
@@ -132,23 +127,25 @@ func (s *WalletSDK) keyForAddress(address string, mnemonic string, passphrase st
 
 // walletV5R1StateInitHash builds the StateInit of a fresh v5r1 wallet and returns its hash, which is the account id.
 func walletV5R1StateInitHash(pub ed25519.PublicKey, workchain int8, networkGlobalID int32, subwallet uint16) [32]byte {
-	// wallet_id = network_global_id XOR client context, where the client context is
-	// 1 bit "is client" = 1, int8 workchain, uint8 wallet version (v5r1 = 0), uint15 subwallet number.
-	context := uint32(1)<<31 | uint32(uint8(workchain))<<23 | uint32(subwallet&0x7fff) //nolint:gosec // int8 stored as two's complement
-	walletID := uint32(networkGlobalID) ^ context                                      //nolint:gosec
-
 	var data bitBuilder
-	data.putUint(1, 1)                 // is_signature_allowed
-	data.putUint(0, 32)                // seqno
-	data.putUint(uint64(walletID), 32) // wallet_id
-	data.putBytes(pub)                 // public_key: 256 bits
-	data.putUint(0, 1)                 // extensions: empty dict
+	data.putUint(1, 1)                                                        // is_signature_allowed
+	data.putUint(0, 32)                                                       // seqno
+	data.putUint(uint64(walletID(workchain, networkGlobalID, subwallet)), 32) // wallet_id
+	data.putBytes(pub)                                                        // public_key: 256 bits
+	data.putUint(0, 1)                                                        // extensions: empty dict
 
 	// StateInit: split_depth:(Maybe) = 0, special:(Maybe) = 0, code:(Maybe ^Cell) = 1, data:(Maybe ^Cell) = 1, library:(HashmapE) = 0
 	var stateInit bitBuilder
 	stateInit.putUint(0b00110, 5)
 
 	return cellHash(stateInit, walletV5R1Code, cellHash(data)).hash
+}
+
+// walletID is network_global_id XOR client context, where the client context is
+// 1 bit "is client" = 1, int8 workchain, uint8 wallet version (v5r1 = 0), uint15 subwallet number.
+func walletID(workchain int8, networkGlobalID int32, subwallet uint16) uint32 {
+	context := uint32(1)<<31 | uint32(uint8(workchain))<<23 | uint32(subwallet&0x7fff) //nolint:gosec // int8 stored as two's complement
+	return uint32(networkGlobalID) ^ context                                           //nolint:gosec
 }
 
 func mustHash32(s string) [32]byte {

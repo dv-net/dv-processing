@@ -8,6 +8,12 @@ UPDATE transfer_transactions
 SET status = $2, updated_at = now()
 WHERE id = $1;
 
+-- name: UpdateTxHash :exec
+-- replaces the hash of a TON message with the hash of the transaction that delivered it
+UPDATE transfer_transactions
+SET tx_hash = $2, updated_at = now()
+WHERE id = $1;
+
 -- name: FindTransactionByType :many
 SELECT *
 FROM transfer_transactions

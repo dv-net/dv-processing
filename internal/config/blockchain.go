@@ -129,3 +129,17 @@ func (b Blockchain) Available() []wconstants.BlockchainType {
 
 	return available
 }
+
+// WalletBlockchains returns the blockchains owners get processing wallets in: all of them,
+// enabled or not, except TON, which needs dv-signer with "ton" in networks.enabled for
+// every address and is left out until it is enabled.
+func (b Blockchain) WalletBlockchains() wconstants.Blockchains {
+	res := make(wconstants.Blockchains, 0, len(wconstants.AllBlockchains))
+	for _, blockchain := range wconstants.AllBlockchains {
+		if blockchain == wconstants.BlockchainTypeTON && !b.TON.Enabled {
+			continue
+		}
+		res = append(res, blockchain)
+	}
+	return res
+}

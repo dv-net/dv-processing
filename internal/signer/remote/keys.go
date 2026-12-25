@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -55,6 +56,58 @@ func (s *Signer) accountKeys(keyID string, pks []*signerv1.AccountPublicKey) ([]
 		}
 	}
 	return keys, nil
+}
+
+// maxDerivations is the limit of dv-signer per DeriveAddresses request.
+const maxDerivations = 1000
+
+// DeriveAddresses implements signer.Signer. The response is not signed by the identity key,
+// unlike account keys: it is trusted as far as the pinned connection is.
+func (s *Signer) DeriveAddresses(ctx context.Context, req signer.DeriveRequest) ([]signer.DerivedAddress, error) {
+	if req.KeyID == "" {
+		return nil, errors.New("derive addresses: no signer key id")
+	}
+	res := make([]signer.DerivedAddress, 0, len(req.Sequences))
+	for sequences := range slices.Chunk(req.Sequences, maxDerivations) {
+		addresses, err := s.deriveAddresses(ctx, req.KeyID, req.Blockchain, sequences)
+		if err != nil {
+			return nil, err
+		}
+		res = append(res, addresses...)
+	}
+	return res, nil
+}
+
+func (s *Signer) deriveAddresses(ctx context.Context, keyID string, blockchain wconstants.BlockchainType, sequences []uint32) ([]signer.DerivedAddress, error) {
+	derivations := make([]*signerv1.Derivation, len(sequences))
+	for i, sequence := range sequences {
+		d, err := signerpb.Derivation(&signer.Derivation{Blockchain: blockchain, Sequence: sequence})
+		if err != nil {
+			return nil, fmt.Errorf("derive addresses: %w", err)
+		}
+		derivations[i] = d
+	}
+
+	ctx, cancel := s.call(ctx)
+	defer cancel()
+
+	resp, err := s.client.DeriveAddresses(ctx, connect.NewRequest(&signerv1.DeriveAddressesRequest{KeyId: keyID, Derivations: derivations}))
+	if err != nil {
+		return nil, wrapError("derive addresses", err)
+	}
+
+	got := resp.Msg.GetAddresses()
+	if len(got) != len(derivations) {
+		return nil, fmt.Errorf("derive addresses: dv-signer returned %d addresses for %d", len(got), len(derivations))
+	}
+	res := make([]signer.DerivedAddress, len(got))
+	for i, a := range got {
+		if !proto.Equal(a.GetDerivation(), derivations[i]) {
+			return nil, fmt.Errorf("derive addresses: dv-signer returned another derivation for %s sequence %d", blockchain, sequences[i])
+		}
+		res[i] = signer.DerivedAddress{Address: a.GetAddress(), PublicKey: a.GetPublicKey()}
+	}
+	return res, nil
 }
 
 // CreateKey implements signer.Signer: the key is created with the processing wallets of
@@ -173,15 +226,13 @@ func (s *Signer) importKey(ctx context.Context) (*signerv1.GetImportKeyResponse,
 }
 
 // newOwnerBindings are the processing wallets a new owner gets: sequence 0 in every
-// blockchain (owners.Create creates them first). EVM blockchains that are not enabled
-// have no chain id and are left out: they are registered when enabled.
+// blockchain (owners.Create creates them first). EVM blockchains and TON that are not
+// enabled are left out: they are registered when enabled.
 func (s *Signer) newOwnerBindings() ([]*signerv1.ProcessingWalletBinding, error) {
 	var bindings []*signerv1.ProcessingWalletBinding
 	for _, blockchain := range wconstants.AllBlockchains {
-		if blockchain.IsEVM() {
-			if _, ok := s.evmChainIDs[blockchain]; !ok {
-				continue
-			}
+		if !s.bindable(blockchain) {
+			continue
 		}
 		b, err := s.binding(blockchain, 0)
 		if err != nil {
@@ -193,15 +244,13 @@ func (s *Signer) newOwnerBindings() ([]*signerv1.ProcessingWalletBinding, error)
 }
 
 // RegisterProcessingWallet implements signer.Signer. A binding that already exists with
-// the same sequence is fine; another sequence is an error. EVM blockchains that are not
-// enabled are skipped.
+// the same sequence is fine; another sequence is an error. Blockchains that are not
+// enabled (Networks) are skipped.
 func (s *Signer) RegisterProcessingWallet(ctx context.Context, ownerID uuid.UUID, blockchain wconstants.BlockchainType, sequence uint32) error {
-	if blockchain.IsEVM() {
-		if _, ok := s.evmChainIDs[blockchain]; !ok {
-			// a disabled EVM blockchain has no chain id: the wallet stays unbound and
-			// dv-signer refuses payouts from it until it is registered
-			return nil
-		}
+	if !s.bindable(blockchain) {
+		// e.g. a disabled EVM blockchain has no chain id: the wallet stays unbound and
+		// dv-signer refuses payouts from it until it is registered
+		return nil
 	}
 
 	keyID, err := s.keyID(ctx, ownerID)
@@ -241,8 +290,8 @@ func (s *Signer) RegisterProcessingWallet(ctx context.Context, ownerID uuid.UUID
 }
 
 // SyncProcessingWallets implements signer.Signer: one ListProcessingWallets, then
-// RegisterProcessingWallet for each missing binding. EVM blockchains that are not enabled
-// have no chain id and are skipped.
+// RegisterProcessingWallet for each missing binding. Blockchains that are not enabled
+// (Networks) are skipped.
 func (s *Signer) SyncProcessingWallets(ctx context.Context, ownerID uuid.UUID, sequences map[wconstants.BlockchainType]uint32) (int, error) {
 	keyID, err := s.keyID(ctx, ownerID)
 	if err != nil {
@@ -267,18 +316,12 @@ func (s *Signer) SyncProcessingWallets(ctx context.Context, ownerID uuid.UUID, s
 	registered := 0
 	for _, blockchain := range wconstants.AllBlockchains {
 		sequence, ok := sequences[blockchain]
-		if !ok {
+		if !ok || !s.bindable(blockchain) {
 			continue
-		}
-		if blockchain.IsEVM() {
-			if _, enabled := s.evmChainIDs[blockchain]; !enabled {
-				continue
-			}
 		}
 		b, err := s.binding(blockchain, sequence)
 		if err != nil {
-			// a blockchain dv-signer has no chain for (TON) is not bound
-			continue
+			return registered, fmt.Errorf("sync processing wallets: %w", err)
 		}
 		if seq, ok := have[bindingKey{b.GetChain(), b.GetEvmChainId()}]; ok {
 			if seq != sequence {

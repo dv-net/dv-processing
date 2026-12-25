@@ -3,8 +3,11 @@ package wallets
 import (
 	"context"
 	"crypto/ed25519"
+	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/dv-net/dv-processing/internal/dispatcher"
 
@@ -93,13 +96,7 @@ func (s *Service) Start(ctx context.Context) error {
 		// until they are migrated
 		s.migrateOwners(ctx)
 
-		s.logger.Info("checking owners not created processing wallets")
-		count, err := s.processingWallets.checkNotCreatedWallets(ctx)
-		if err != nil {
-			s.logger.Errorf("failed to check not created wallets: %s", err)
-			return
-		}
-		s.logger.Infof("checking not created wallets done, new wallets count: %d", count)
+		s.createMissingProcessingWallets(ctx)
 
 		// after the missing processing wallets: they are registered when created
 		s.syncSignerBindings(ctx)
@@ -111,6 +108,64 @@ func (s *Service) Start(ctx context.Context) error {
 	case err := <-errCh:
 		return err
 	}
+}
+
+// createMissingProcessingWallets creates the processing wallets owners do not have yet, e.g. of
+// TON enabled after they were created. While dv-signer is unavailable or locked it is retried;
+// an owner that fails otherwise is logged and retried at the next start.
+func (s *Service) createMissingProcessingWallets(ctx context.Context) {
+	s.logger.Info("checking owners not created processing wallets")
+	for {
+		created, failed, err := s.createMissingProcessingWalletsOnce(ctx)
+		switch {
+		case err == nil:
+			s.logger.Infow("checking not created wallets done", "created", created, "failed", failed)
+			return
+		case errors.Is(err, signer.ErrUnavailable):
+			s.logger.Warnw("dv-signer is unavailable, missing processing wallets will be created later",
+				"created", created, "retry_in", signerBindingsRetry, "error", err)
+		default:
+			s.logger.Errorw("failed to check not created wallets", "error", err)
+			return
+		}
+
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(signerBindingsRetry):
+		}
+	}
+}
+
+// createMissingProcessingWalletsOnce returns the number of created wallets and of those that
+// failed for another reason than an unavailable signer (returned as the error).
+func (s *Service) createMissingProcessingWalletsOnce(ctx context.Context) (int, int, error) {
+	missing, err := s.processingWallets.GetAllNotCreatedWallets(ctx)
+	if err != nil {
+		return 0, 0, fmt.Errorf("get all not created wallets: %w", err)
+	}
+
+	created, failed := 0, 0
+	for _, wallet := range missing {
+		if ctx.Err() != nil {
+			return created, failed, ctx.Err()
+		}
+		_, err := s.processingWallets.Create(ctx, CreateProcessingWalletParams{
+			OwnerID:    wallet.OwnerID,
+			Blockchain: wconstants.BlockchainType(wallet.Blockchain),
+		})
+		switch {
+		case err == nil:
+			created++
+		// ErrNoKey is an ErrUnavailable, but it is about this owner only: it is not migrated
+		case errors.Is(err, signer.ErrUnavailable) && !errors.Is(err, signer.ErrNoKey):
+			return created, failed, err
+		default:
+			failed++
+			s.logger.Errorw("create missing processing wallet", "owner_id", wallet.OwnerID, "blockchain", wallet.Blockchain, "error", err)
+		}
+	}
+	return created, failed, nil
 }
 
 // Stop

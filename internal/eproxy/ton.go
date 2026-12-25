@@ -1,17 +1,9 @@
 package eproxy
 
 import (
-	"github.com/dv-net/dv-processing/pkg/walletsdk/ton"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/wconstants"
 	trxv2 "github.com/dv-net/dv-proto/gen/go/eproxy/transactions/v2"
 )
-
-type Option func(*Service)
-
-// WithTONNetwork sets the TON network used to format addresses returned by eproxy.
-func WithTONNetwork(testnet bool) Option {
-	return func(s *Service) { s.ton = ton.NewWalletSDK(testnet) }
-}
 
 // normalizeTransactions rewrites addresses of TON transactions into the form wallets are stored in.
 //
@@ -30,6 +22,9 @@ func (s *Service) normalizeTransactions(blockchain wconstants.BlockchainType, tx
 		}
 		s.normalizeTONAddress(tx.AddressFrom)
 		s.normalizeTONAddress(tx.AddressTo)
+		if data := tx.GetAdditionalData().GetTon(); data != nil {
+			s.normalizeTONAddress(&data.Account)
+		}
 		for _, ev := range tx.Events {
 			if ev == nil {
 				continue

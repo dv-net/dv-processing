@@ -40,15 +40,24 @@ type Signer struct {
 	identity ed25519.PublicKey
 	keys     KeyIDs
 	timeout  time.Duration
-	// evmChainIDs are the chain ids of the enabled EVM blockchains, for processing wallet
-	// bindings.
+	// evmChainIDs and ton: see Networks.
 	evmChainIDs map[wconstants.BlockchainType]uint64
+	ton         bool
+}
+
+// Networks are the blockchains whose processing wallets are bound in dv-signer only when
+// they are enabled; the others always are.
+type Networks struct {
+	// EVMChainIDs are the chain ids of the enabled EVM blockchains.
+	EVMChainIDs map[wconstants.BlockchainType]uint64
+	// TON is enabled: dv-signer must have "ton" in networks.enabled.
+	TON bool
 }
 
 var _ signer.Signer = (*Signer)(nil)
 
 // New connects nothing yet: the first call dials dv-signer.
-func New(conf config.Signer, keys KeyIDs, evmChainIDs map[wconstants.BlockchainType]uint64) (*Signer, error) {
+func New(conf config.Signer, keys KeyIDs, networks Networks) (*Signer, error) {
 	identity, err := conf.Identity()
 	if err != nil {
 		return nil, err
@@ -74,7 +83,8 @@ func New(conf config.Signer, keys KeyIDs, evmChainIDs map[wconstants.BlockchainT
 		identity:    identity,
 		keys:        keys,
 		timeout:     conf.Timeout,
-		evmChainIDs: evmChainIDs,
+		evmChainIDs: networks.EVMChainIDs,
+		ton:         networks.TON,
 	}, nil
 }
 

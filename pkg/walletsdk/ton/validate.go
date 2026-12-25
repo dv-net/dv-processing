@@ -15,7 +15,7 @@ func (s *WalletSDK) ValidateAddress(address string) bool {
 		return false
 	}
 	isFriendly := len(address) == friendlyAddressLen
-	return !isFriendly || addr.TestOnly == s.testnet
+	return !isFriendly || addr.TestOnly == s.chainParams.TestOnly
 }
 
 func parseValid(address string) (Address, bool) {
@@ -35,6 +35,6 @@ func (s *WalletSDK) NormalizeAddress(address string) (string, error) {
 		return "", ErrInvalidAddress
 	}
 	addr.Bounceable = false
-	addr.TestOnly = s.testnet
+	addr.TestOnly = s.chainParams.TestOnly
 	return addr.String(), nil
 }

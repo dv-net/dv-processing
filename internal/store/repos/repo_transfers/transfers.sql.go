@@ -149,6 +149,38 @@ func (q *Queries) ExistsByTxHashAndOwnerID(ctx context.Context, txHash pgtype.Te
 	return exists, err
 }
 
+const existsUndeliveredTON = `-- name: ExistsUndeliveredTON :one
+select exists(select 1
+              from transfers
+              where owner_id = $1
+                and blockchain = 'ton'
+                and status = 'processing'
+                and tx_hash is not null
+                and $2::varchar = any (from_addresses)
+                and $3::varchar = any (to_addresses)
+                and lower(asset_identifier) = lower($4::varchar))
+`
+
+type ExistsUndeliveredTONParams struct {
+	OwnerID         uuid.UUID `db:"owner_id" json:"owner_id"`
+	FromAddress     string    `db:"from_address" json:"from_address"`
+	ToAddress       string    `db:"to_address" json:"to_address"`
+	AssetIdentifier string    `db:"asset_identifier" json:"asset_identifier"`
+}
+
+// a sent TON transfer whose transaction is not known yet: tx_hash is the hash of its message
+func (q *Queries) ExistsUndeliveredTON(ctx context.Context, arg ExistsUndeliveredTONParams) (bool, error) {
+	row := q.db.QueryRow(ctx, existsUndeliveredTON,
+		arg.OwnerID,
+		arg.FromAddress,
+		arg.ToAddress,
+		arg.AssetIdentifier,
+	)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}
+
 const findAllNewTransfers = `-- name: FindAllNewTransfers :many
 select id, status, client_id, owner_id, request_id, blockchain, from_addresses, to_addresses, wallet_from_type, asset_identifier, kind, whole_amount, amount, fee, fee_max, tx_hash, created_at, updated_at, state_data, workflow_snapshot, purpose, source_tx_hash, wallet_to_type, execute_after, two_factor_confirmed_at, broadcast_at
 from transfers

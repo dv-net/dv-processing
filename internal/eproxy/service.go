@@ -39,7 +39,9 @@ type Service struct {
 	ton          *ton.WalletSDK
 }
 
-func New(ctx context.Context, cfg connectrpc_client.Config, opts ...Option) (*Service, error) {
+// New creates the explorer proxy service. tonSDK formats the TON addresses eproxy returns:
+// its network must be the one wallets are created in.
+func New(ctx context.Context, cfg connectrpc_client.Config, tonSDK *ton.WalletSDK) (*Service, error) {
 	processingID, ok := ctx.Value(constants.ProcessingIDParamName).(string)
 	if !ok {
 		return nil, fmt.Errorf("undefined processing ID")
@@ -65,11 +67,7 @@ func New(ctx context.Context, cfg connectrpc_client.Config, opts ...Option) (*Se
 
 	svc := &Service{
 		eproxyClient: client,
-		ton:          ton.NewWalletSDK(false),
-	}
-
-	for _, opt := range opts {
-		opt(svc)
+		ton:          tonSDK,
 	}
 
 	return svc, nil
@@ -385,6 +383,11 @@ func (s *Service) FindTransactions(ctx context.Context, blockchain wconstants.Bl
 		Address:           request.Address,
 		Blockchain:        ConvertBlockchain(blockchain),
 		BlockHeightOffset: blockHeightOffset,
+	}
+
+	// the balance change of the account is there
+	if blockchain == wconstants.BlockchainTypeTON {
+		req.IsIncludeAdditionalData = true
 	}
 
 	if request.FilterByAddress != nil {

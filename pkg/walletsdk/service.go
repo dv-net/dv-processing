@@ -51,6 +51,11 @@ func New(conf Config) *SDK {
 		dogeChainParams = &chainparams.DogecoinTestNet3Params
 	}
 
+	tonChainParams := &ton.MainNetParams
+	if conf.TON.Network == testNet {
+		tonChainParams = &ton.TestNetParams
+	}
+
 	return &SDK{
 		BTC:  btc.NewWalletSDK(btcChainParams),
 		LTC:  ltc.NewWalletSDK(ltcChainParams),
@@ -58,7 +63,7 @@ func New(conf Config) *SDK {
 		Doge: doge.NewWalletSDK(dogeChainParams),
 		Tron: tron.NewWalletSDK(),
 		EVM:  evm.NewWalletSDK(),
-		TON:  ton.NewWalletSDK(conf.TON.Network == testNet),
+		TON:  ton.NewWalletSDK(tonChainParams),
 	}
 }
 

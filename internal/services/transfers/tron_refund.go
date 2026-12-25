@@ -64,7 +64,7 @@ func (s *Service) processTronRefund(ctx context.Context, req *CreateTransferRequ
 
 	req.stateData = map[string]any{
 		"refund_estimated_resources": estimate,
-		"refund_estimated_fee":       fee,
+		stateKeyRefundEstimatedFee:   fee,
 	}
 	req.refundEstimatedFee = &fee
 

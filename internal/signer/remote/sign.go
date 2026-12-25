@@ -111,6 +111,40 @@ func (s *Signer) SignTron(ctx context.Context, req signer.TronRequest) (*core.Tr
 	return signed, nil
 }
 
+// SignTON implements signer.Signer. dv-signer rebuilds the body from what it parsed and
+// refuses one that differs.
+func (s *Signer) SignTON(ctx context.Context, req signer.TONRequest) ([]byte, error) {
+	keyID, err := s.keyID(ctx, req.OwnerID)
+	if err != nil {
+		return nil, err
+	}
+
+	owned, err := signerpb.OwnedDestination(req.OwnedDestination)
+	if err != nil {
+		return nil, fmt.Errorf("sign ton: %w", err)
+	}
+
+	sc, err := signerpb.SignContext(keyID, req.Context)
+	if err != nil {
+		return nil, fmt.Errorf("sign ton: %w", err)
+	}
+
+	ctx, cancel := s.call(ctx)
+	defer cancel()
+
+	resp, err := s.client.SignTON(ctx, connect.NewRequest(&signerv1.SignTONRequest{
+		Ctx:              sc,
+		Sequence:         req.Sequence,
+		UnsignedBodyBoc:  req.UnsignedBody,
+		OwnedDestination: owned,
+	}))
+	if err != nil {
+		return nil, wrapError("sign ton", err)
+	}
+
+	return resp.Msg.GetSignedMessageBoc(), nil
+}
+
 // SignBitcoinLike implements signer.Signer. dv-signer builds the transaction itself from
 // the inputs and outputs; processing compares the result with what it built.
 func (s *Signer) SignBitcoinLike(ctx context.Context, req signer.BitcoinLikeRequest) ([]byte, error) {
@@ -275,6 +309,19 @@ func prevTx(ctx context.Context, fetch func(context.Context, string) ([]byte, er
 	return prev, nil
 }
 
+// bindable tells whether processing wallets of the blockchain are bound in dv-signer (Networks).
+func (s *Signer) bindable(blockchain wconstants.BlockchainType) bool {
+	switch {
+	case blockchain.IsEVM():
+		_, ok := s.evmChainIDs[blockchain]
+		return ok
+	case blockchain == wconstants.BlockchainTypeTON:
+		return s.ton
+	default:
+		return true
+	}
+}
+
 // binding returns the processing wallet binding of a blockchain.
 func (s *Signer) binding(blockchain wconstants.BlockchainType, sequence uint32) (*signerv1.ProcessingWalletBinding, error) {
 	chain, err := signerpb.BlockchainChain(blockchain)
@@ -282,13 +329,13 @@ func (s *Signer) binding(blockchain wconstants.BlockchainType, sequence uint32) 
 		return nil, err
 	}
 
+	if !s.bindable(blockchain) {
+		return nil, fmt.Errorf("no processing wallet binding of %s: the blockchain is not enabled", blockchain)
+	}
+
 	b := &signerv1.ProcessingWalletBinding{Chain: chain, Sequence: sequence}
 	if chain == signerv1.Chain_CHAIN_EVM {
-		chainID, ok := s.evmChainIDs[blockchain]
-		if !ok {
-			return nil, fmt.Errorf("no chain id of %s: the blockchain is not enabled", blockchain)
-		}
-		b.EvmChainId = chainID
+		b.EvmChainId = s.evmChainIDs[blockchain]
 	}
 
 	return b, nil

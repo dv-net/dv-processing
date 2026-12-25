@@ -60,10 +60,10 @@ func TestE2EAutoMigration(t *testing.T) {
 	identity, err := conf.Identity()
 	require.NoError(t, err)
 	keys := wallets.NewSignerKeys(st)
-	rem, err := remote.New(conf, keys, map[wconstants.BlockchainType]uint64{
+	rem, err := remote.New(conf, keys, remote.Networks{EVMChainIDs: map[wconstants.BlockchainType]uint64{
 		wconstants.BlockchainTypeEthereum:          1,
 		wconstants.BlockchainTypeBinanceSmartChain: 56,
-	})
+	}})
 	require.NoError(t, err)
 	sdk := walletsdk.New(walletsdk.Config{})
 	svc := wallets.New(l, &config.Config{}, st, nil, sdk, rem, keys, identity)

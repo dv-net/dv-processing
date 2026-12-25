@@ -16,17 +16,9 @@ import (
 
 // Signer signs transactions of owners' wallets.
 type Signer interface {
-	// SignEVM signs an EVM transaction. The transaction must carry its chain id.
-	SignEVM(ctx context.Context, req EVMRequest) (*types.Transaction, error)
-	// SignTron signs a Tron transaction built by the node and returns a copy with
-	// the signature appended. The signature covers sha256 of the serialized raw_data.
-	SignTron(ctx context.Context, req TronRequest) (*core.Transaction, error)
-	// SignBitcoinLike signs a BTC, LTC, BCH or DOGE transaction and returns it serialized.
-	SignBitcoinLike(ctx context.Context, req BitcoinLikeRequest) ([]byte, error)
+	Transactions
+	Addresses
 
-	// AccountKeys returns the public account keys of the owner: processing derives the
-	// owner's addresses from them without the seed.
-	AccountKeys(ctx context.Context, ownerID uuid.UUID) ([]AccountKey, error)
 	// CreateKey hands a new owner's mnemonic to the signer and returns the account keys.
 	// The owner row may not be committed yet: the signer must not look it up.
 	CreateKey(ctx context.Context, req CreateKeyRequest) (CreatedKey, error)
@@ -51,6 +43,30 @@ type Signer interface {
 	SecondFactor(ctx context.Context, ownerID uuid.UUID) (SecondFactor, error)
 }
 
+// Transactions signs transactions of the blockchains.
+type Transactions interface {
+	// SignEVM signs an EVM transaction. The transaction must carry its chain id.
+	SignEVM(ctx context.Context, req EVMRequest) (*types.Transaction, error)
+	// SignTron signs a Tron transaction built by the node and returns a copy with
+	// the signature appended. The signature covers sha256 of the serialized raw_data.
+	SignTron(ctx context.Context, req TronRequest) (*core.Transaction, error)
+	// SignBitcoinLike signs a BTC, LTC, BCH or DOGE transaction and returns it serialized.
+	SignBitcoinLike(ctx context.Context, req BitcoinLikeRequest) ([]byte, error)
+	// SignTON signs the body of a wallet v5r1 message and returns the BoC of the external
+	// message, ready to send. Callers check it with ton.CheckSigned.
+	SignTON(ctx context.Context, req TONRequest) ([]byte, error)
+}
+
+// Addresses gives processing what it issues the owners' addresses from.
+type Addresses interface {
+	// AccountKeys returns the public account keys of the owner: processing derives the
+	// owner's addresses from them without the seed.
+	AccountKeys(ctx context.Context, ownerID uuid.UUID) ([]AccountKey, error)
+	// DeriveAddresses returns the addresses of a blockchain without account keys (TON): the
+	// signer derives each from the seed, so it must be reachable and unlocked.
+	DeriveAddresses(ctx context.Context, req DeriveRequest) ([]DerivedAddress, error)
+}
+
 // AccountKey is a public account key of an owner (change-level node m/purpose'/coin'/0'/0).
 // dv-signer sets KeyID and Signature (Ed25519 by its identity key, checked by processing
 // against the identity key from the config).
@@ -58,6 +74,22 @@ type AccountKey struct {
 	walletsdk.AccountKey
 	KeyID     string
 	Signature []byte
+}
+
+// DeriveRequest asks for the addresses of an owner's sequences in a blockchain.
+type DeriveRequest struct {
+	OwnerID uuid.UUID
+	// KeyID is the dv-signer key of the owner. It is given by the caller, as the link of an
+	// owner that is being created or migrated is not committed yet.
+	KeyID      string
+	Blockchain wconstants.BlockchainType
+	Sequences  []uint32
+}
+
+// DerivedAddress is an address derived by the signer, in the order of the request.
+type DerivedAddress struct {
+	Address   string
+	PublicKey []byte
 }
 
 // CreateKeyRequest gives the mnemonic of a new owner to the signer.
@@ -184,6 +216,15 @@ type TronRequest struct {
 	From     string
 	Sequence uint32
 	Tx       *core.Transaction
+}
+
+// TONRequest asks to sign a message of a TON wallet v5r1.
+type TONRequest struct {
+	Context
+	From     string
+	Sequence uint32
+	// UnsignedBody is the BoC of the message body built by ton.Transfer.
+	UnsignedBody []byte
 }
 
 // BitcoinLikeInput describes an input of a BTC-like transaction, in the order of the inputs.

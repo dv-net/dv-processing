@@ -30,9 +30,13 @@ const (
 	BlockchainTypeLitecoin    BlockchainType = "litecoin"
 	BlockchainTypeBitcoinCash BlockchainType = "bitcoincash"
 	BlockchainTypeDogecoin    BlockchainType = "dogecoin"
+
+	// TON blockchains
+	BlockchainTypeTON BlockchainType = "ton"
 )
 
-// AllBlockchainsStrings returns all blockchain types as a slice of strings
+// AllBlockchains lists every supported blockchain. Owners get processing wallets in
+// config.Blockchain.WalletBlockchains: all of them, TON only when it is enabled.
 var AllBlockchains = Blockchains{
 	BlockchainTypeTron,
 	BlockchainTypeEthereum,
@@ -45,6 +49,7 @@ var AllBlockchains = Blockchains{
 	BlockchainTypeLitecoin,
 	BlockchainTypeBitcoinCash,
 	BlockchainTypeDogecoin,
+	BlockchainTypeTON,
 }
 
 // Validate checks if the blockchain type is valid
@@ -61,7 +66,8 @@ func (b BlockchainType) Valid() bool {
 		BlockchainTypeBitcoin,
 		BlockchainTypeLitecoin,
 		BlockchainTypeBitcoinCash,
-		BlockchainTypeDogecoin:
+		BlockchainTypeDogecoin,
+		BlockchainTypeTON:
 		return true
 	}
 	return false
@@ -94,6 +100,8 @@ func (b BlockchainType) GetAssetIdentifier() string {
 		return "bch"
 	case BlockchainTypeDogecoin:
 		return "doge"
+	case BlockchainTypeTON:
+		return "gram"
 	default:
 		return ""
 	}
@@ -137,5 +145,5 @@ func (b BlockchainType) IsBitcoinLike() bool {
 }
 
 func (b BlockchainType) IsSystemTransactionsSupported() bool {
-	return b.IsEVM() || b == BlockchainTypeTron
+	return b.IsEVM() || b == BlockchainTypeTron || b == BlockchainTypeTON
 }

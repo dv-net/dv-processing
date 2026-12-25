@@ -23,6 +23,7 @@ import (
 const (
 	stateKeyEstimatedResources        = "estimated_resources"
 	stateKeyHandlerEstimatedResources = "handler_estimated_resources"
+	stateKeyRefundEstimatedFee        = "refund_estimated_fee"
 )
 
 type Service struct {

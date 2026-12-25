@@ -5,6 +5,7 @@ import (
 	"fmt"
 
 	"github.com/dv-net/dv-processing/pkg/chainparams"
+	"github.com/dv-net/dv-processing/pkg/walletsdk/ton"
 
 	"github.com/btcsuite/btcd/btcutil"
 	btcchaincfg "github.com/btcsuite/btcd/chaincfg"
@@ -102,6 +103,8 @@ func ValidateAddressByBlockchain(addr, blockchain string) bool {
 		return ValidateTronAddress(addr)
 	case BlockchainTypeBitcoinCash:
 		return ValidateBitcoinCashAddress(addr)
+	case BlockchainTypeTON:
+		return ton.ValidateAddress(addr)
 	default:
 		return false
 	}

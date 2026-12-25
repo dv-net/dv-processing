@@ -12,6 +12,7 @@ import (
 	"github.com/dv-net/dv-processing/internal/models"
 	"github.com/dv-net/dv-processing/pkg/retry"
 	"github.com/dv-net/dv-processing/pkg/utils"
+	"github.com/dv-net/dv-processing/pkg/walletsdk/ton"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/wconstants"
 	addressesv2 "github.com/dv-net/dv-proto/gen/go/eproxy/addresses/v2"
 	"github.com/dv-net/dv-proto/gen/go/eproxy/addresses/v2/addressesv2connect"
@@ -35,9 +36,12 @@ import (
 
 type Service struct {
 	eproxyClient *eproxy.Client
+	ton          *ton.WalletSDK
 }
 
-func New(ctx context.Context, cfg connectrpc_client.Config) (*Service, error) {
+// New creates the explorer proxy service. tonSDK formats the TON addresses eproxy returns:
+// its network must be the one wallets are created in.
+func New(ctx context.Context, cfg connectrpc_client.Config, tonSDK *ton.WalletSDK) (*Service, error) {
 	processingID, ok := ctx.Value(constants.ProcessingIDParamName).(string)
 	if !ok {
 		return nil, fmt.Errorf("undefined processing ID")
@@ -63,6 +67,7 @@ func New(ctx context.Context, cfg connectrpc_client.Config) (*Service, error) {
 
 	svc := &Service{
 		eproxyClient: client,
+		ton:          tonSDK,
 	}
 
 	return svc, nil
@@ -380,6 +385,11 @@ func (s *Service) FindTransactions(ctx context.Context, blockchain wconstants.Bl
 		BlockHeightOffset: blockHeightOffset,
 	}
 
+	// the balance change of the account is there
+	if blockchain == wconstants.BlockchainTypeTON {
+		req.IsIncludeAdditionalData = true
+	}
+
 	if request.FilterByAddress != nil {
 		req.BitcoinLikeParams = &trxv2.FindRequest_BitcoinLikeParams{
 			FilterByAddress: request.FilterByAddress,
@@ -428,6 +438,8 @@ func (s *Service) FindTransactions(ctx context.Context, blockchain wconstants.Bl
 		page++
 	}
 
+	s.normalizeTransactions(blockchain, data...)
+
 	return data, nil
 }
 
@@ -471,6 +483,8 @@ func (s *Service) GetTransactionInfo(ctx context.Context, blockchain wconstants.
 	if tx == nil {
 		return nil, fmt.Errorf("transaction info is nil for hash %s", hash)
 	}
+
+	s.normalizeTransactions(blockchain, tx)
 
 	return tx, nil
 }

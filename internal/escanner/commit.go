@@ -2,6 +2,7 @@ package escanner
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -10,11 +11,13 @@ import (
 
 	"github.com/dv-net/dv-processing/internal/constants"
 	"github.com/dv-net/dv-processing/internal/models"
+	"github.com/dv-net/dv-processing/internal/services/wallets"
 	"github.com/dv-net/dv-processing/internal/services/webhooks"
 	"github.com/dv-net/dv-processing/internal/store/repos"
 	"github.com/dv-net/dv-processing/internal/store/repos/repo_transfer_transactions"
 	"github.com/dv-net/dv-processing/internal/taskmanager"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/wconstants"
+	transactionsv2 "github.com/dv-net/dv-proto/gen/go/eproxy/transactions/v2"
 )
 
 // cursorUpdate describes how commitEvents advances the scanner cursor.
@@ -52,7 +55,9 @@ type webhookPlan struct {
 //   - live blocks: waiting_confirmations webhook + confirmation-check job;
 //   - finalized blocks: completed webhook right away, no job;
 //   - finalized EVM deposits: no webhook, only the job — it runs immediately and
-//     keeps the deposit balance delta verification before the completed webhook.
+//     keeps the deposit balance delta verification before the completed webhook;
+//   - finalized TON transfers: only the job too, it waits until the hash of the
+//     transaction is saved to the transfer.
 //
 // A finalized event that still lacks confirmations falls back to the live flow.
 func planWebhook(blockchain wconstants.BlockchainType, kind models.WebhookKind, confirmations uint64, finalized bool) webhookPlan {
@@ -63,6 +68,10 @@ func planWebhook(blockchain wconstants.BlockchainType, kind models.WebhookKind, 
 	}
 
 	if blockchain.IsEVM() && kind == models.WebhookKindDeposit {
+		return webhookPlan{enqueueCheck: true}
+	}
+
+	if blockchain == wconstants.BlockchainTypeTON && kind == models.WebhookKindTransfer {
 		return webhookPlan{enqueueCheck: true}
 	}
 
@@ -102,6 +111,15 @@ func (p *eventPipeline) commitEvents(ctx context.Context, whParams []createWebho
 			seenJobs := make(map[jobDedupeKey]struct{}, len(whParams))
 
 			for _, params := range whParams {
+				if params.balanceChange != nil {
+					param, err := p.bs.Webhooks().BalanceChangeCreateParams(ctx, params.checkResult.OwnerID, *params.balanceChange, repos.WithTx(dbTx))
+					if err != nil {
+						return fmt.Errorf("get params for balance change webhook: %w", err)
+					}
+					batchParams = append(batchParams, param)
+					continue
+				}
+
 				plan := planWebhook(p.blockchain, params.whKind, params.tx.Confirmations, opts.finalized)
 
 				transactionData := webhooks.TransactionData{
@@ -141,6 +159,15 @@ func (p *eventPipeline) commitEvents(ctx context.Context, whParams []createWebho
 				// post create webhook handler (system tx flag, tron activation)
 				if err := p.beforeCreateWhHandler(ctx, dbTx, params, &whCreateParamsData); err != nil {
 					return fmt.Errorf("post create webhook handler: %w", err)
+				}
+
+				// the transfer is not known by this hash yet, the confirmation check waits for it
+				if plan.enqueueCheck && p.blockchain == wconstants.BlockchainTypeTON && params.whKind == models.WebhookKindTransfer {
+					pending, err := p.bs.Transfers().IsTONDeliveryPending(ctx, params.checkResult.OwnerID, params.tx.Hash, event, repos.WithTx(dbTx))
+					if err != nil {
+						return err
+					}
+					plan.sendWebhook = plan.sendWebhook && !pending
 				}
 
 				if plan.sendWebhook {
@@ -288,6 +315,16 @@ func (p *eventPipeline) beforeCreateWhHandler(
 		whCreateParamsData.IsSystem = true
 	}
 
+	// the transaction that credits a TON top-up is made by the network after the one that
+	// is sent, so its hash is not known in advance
+	if p.blockchain == wconstants.BlockchainTypeTON && !whCreateParamsData.IsSystem {
+		isTopUp, err := isTONTopUp(ctx, params.event, p.bs.Wallets().CheckWallet)
+		if err != nil {
+			return err
+		}
+		whCreateParamsData.IsSystem = isTopUp
+	}
+
 	if p.blockchain == wconstants.BlockchainTypeTron && !params.checkResult.Activated() {
 		// Check if wallet activation is required
 		if params.IsTrxContractActivationDeposit(p.conf.Tron.ActivationContractAddress) || params.IsTrxHotWalletDeposit() {
@@ -301,4 +338,32 @@ func (p *eventPipeline) beforeCreateWhHandler(
 	}
 
 	return nil
+}
+
+// isTONTopUp tells whether the event is a gas top-up: GRAM sent by the processing wallet to
+// a hot wallet of the same owner. Transfers between them are refused, see
+// transfers.refuseOwnHotDestination.
+func isTONTopUp(
+	ctx context.Context,
+	event *transactionsv2.Event,
+	checkWallet func(context.Context, wconstants.BlockchainType, string) (*wallets.CheckWalletResult, error),
+) (bool, error) {
+	const blockchain = wconstants.BlockchainTypeTON
+	if event.GetAssetIdentifier() != blockchain.GetAssetIdentifier() || event.GetAddressFrom() == "" || event.GetAddressTo() == "" {
+		return false, nil
+	}
+
+	var checked [2]*wallets.CheckWalletResult
+	for i, address := range []string{event.GetAddressFrom(), event.GetAddressTo()} {
+		res, err := checkWallet(ctx, blockchain, address)
+		if errors.Is(err, wallets.ErrAddressNotFound) {
+			return false, nil
+		}
+		if err != nil {
+			return false, fmt.Errorf("check wallet %s: %w", address, err)
+		}
+		checked[i] = res
+	}
+	from, to := checked[0], checked[1]
+	return from.OwnerID == to.OwnerID && from.WalletType == constants.WalletTypeProcessing && to.WalletType == constants.WalletTypeHot, nil
 }

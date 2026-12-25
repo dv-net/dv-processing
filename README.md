@@ -132,6 +132,11 @@ make genproto     # regenerate protobuf & ConnectRPC stubs
 make genenvs      # regenerate environment variable docs
 ```
 
+**🧪 Tests**
+```bash
+make test
+```
+
 **🔍 Linting & formatting**
 ```bash
 make lint

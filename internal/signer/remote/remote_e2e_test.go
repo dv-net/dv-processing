@@ -106,7 +106,7 @@ func TestE2E(t *testing.T) {
 		wconstants.BlockchainTypeEthereum:          1,
 		wconstants.BlockchainTypeBinanceSmartChain: 56,
 	}
-	rem, err := remote.New(conf, keys, evmChainIDs)
+	rem, err := remote.New(conf, keys, remote.Networks{EVMChainIDs: evmChainIDs, TON: true})
 	require.NoError(t, err)
 	loc := reference.New(owners{ownerID: {ID: ownerID, Mnemonic: mnemonic, PassPhrase: pgtype.Text{String: "pass", Valid: true}}}, false, sdk)
 
@@ -116,7 +116,7 @@ func TestE2E(t *testing.T) {
 	t.Run("an unreachable signer is unavailable, not locked", func(t *testing.T) {
 		c := conf
 		c.Addr = "127.0.0.1:1"
-		down, err := remote.New(c, keys, nil)
+		down, err := remote.New(c, keys, remote.Networks{})
 		require.NoError(t, err)
 		probe := uuid.New()
 		keys[probe] = "probe" // Ready needs a key before it asks dv-signer
@@ -128,7 +128,7 @@ func TestE2E(t *testing.T) {
 	t.Run("check refuses another identity", func(t *testing.T) {
 		c := conf
 		c.IdentityPublicKey = "b4d177a880c01840e5d4b3568d4a7232ea6ead3684b23de5453e5b31ae3e4700"
-		other, err := remote.New(c, keys, nil)
+		other, err := remote.New(c, keys, remote.Networks{})
 		require.NoError(t, err)
 		require.Error(t, other.Check(ctx))
 	})
@@ -136,7 +136,7 @@ func TestE2E(t *testing.T) {
 	t.Run("pin mismatch is refused", func(t *testing.T) {
 		c := conf
 		c.ServerPin = "00" + conf.ServerPin[2:]
-		other, err := remote.New(c, keys, nil)
+		other, err := remote.New(c, keys, remote.Networks{})
 		require.NoError(t, err)
 		require.ErrorIs(t, other.Check(ctx), signer.ErrUnavailable)
 	})
@@ -178,7 +178,7 @@ func TestE2E(t *testing.T) {
 	t.Run("an evm network enabled after the owner was created", func(t *testing.T) {
 		// the owner is created while only Ethereum is enabled in processing
 		later := uuid.New()
-		ethOnly, err := remote.New(conf, keys, map[wconstants.BlockchainType]uint64{wconstants.BlockchainTypeEthereum: 1})
+		ethOnly, err := remote.New(conf, keys, remote.Networks{EVMChainIDs: map[wconstants.BlockchainType]uint64{wconstants.BlockchainTypeEthereum: 1}})
 		require.NoError(t, err)
 		laterKey, err := ethOnly.CreateKey(ctx, signer.CreateKeyRequest{OwnerID: later, Mnemonic: mnemonic, Passphrase: "other"})
 		require.NoError(t, err)
@@ -200,14 +200,14 @@ func TestE2E(t *testing.T) {
 		}
 		require.ErrorIs(t, signBSC(), signer.ErrPolicyDenied, "no binding in BSC yet")
 
-		// BSC enabled: the start of processing syncs the bindings
+		// BSC and TON enabled: the start of processing syncs the bindings
 		all := map[wconstants.BlockchainType]uint32{}
 		for _, b := range wconstants.AllBlockchains {
 			all[b] = 0
 		}
 		n, err := rem.SyncProcessingWallets(ctx, later, all)
 		require.NoError(t, err)
-		require.Equal(t, 1, n, "only BSC was missing")
+		require.Equal(t, 2, n, "only BSC and TON were missing")
 		require.NoError(t, signBSC())
 
 		n, err = rem.SyncProcessingWallets(ctx, later, all)

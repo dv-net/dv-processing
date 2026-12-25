@@ -13,7 +13,6 @@ import (
 	"github.com/dv-net/dv-processing/internal/store/repos"
 	"github.com/dv-net/dv-processing/internal/store/repos/repo_owners"
 	"github.com/dv-net/dv-processing/internal/store/storecmn"
-	"github.com/dv-net/dv-processing/pkg/walletsdk/wconstants"
 	"github.com/dv-net/go-bip39"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -148,7 +147,7 @@ func (s *Service) Create(ctx context.Context, params CreateParams) (*CreatedOwne
 		}
 
 		// create processing wallets for all available blockchains
-		for _, blockchain := range wconstants.AllBlockchains {
+		for _, blockchain := range s.config.Blockchain.WalletBlockchains() {
 			createParams := wallets.CreateProcessingWalletParams{
 				OwnerID:            created.ID,
 				Blockchain:         blockchain,

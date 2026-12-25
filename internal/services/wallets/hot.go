@@ -58,6 +58,10 @@ type CreateHotWalletParams struct {
 // the counter row stays locked until commit, so concurrent creations for the same owner
 // and blockchain get different sequences and see each other's wallets.
 func (s *HotWallets) Create(ctx context.Context, params CreateHotWalletParams, opts ...repos.Option) (*models.HotWallet, error) {
+	if err := checkWalletsEnabled(s.config, params.Blockchain); err != nil {
+		return nil, err
+	}
+
 	var (
 		newItem *models.HotWallet
 		created bool
@@ -147,10 +151,11 @@ func (s *HotWallets) create(ctx context.Context, tx pgx.Tx, params CreateHotWall
 // allocate takes the next sequence of (owner, blockchain) and derives its address. It returns
 // the active wallet of the external id instead, if there is one.
 func (s *HotWallets) allocate(ctx context.Context, tx pgx.Tx, params CreateHotWalletParams) (int32, string, *models.HotWallet, error) {
-	// the account key is fetched before the counter lock: it may ask the signer
-	accountKey, err := s.keys.Key(ctx, tx, params.OwnerID, params.Blockchain, params.AddressType)
+	// the account key is fetched before the counter lock: it may ask the signer. TON has none,
+	// its address is asked from the signer under the lock, bounded by signer.timeout
+	derive, err := s.keys.deriver(ctx, tx, params.OwnerID, params.Blockchain, params.AddressType)
 	if err != nil {
-		return 0, "", nil, fmt.Errorf("get account key: %w", err)
+		return 0, "", nil, err
 	}
 
 	// the counter row stays locked until the transaction ends
@@ -165,8 +170,11 @@ func (s *HotWallets) allocate(ctx context.Context, tx pgx.Tx, params CreateHotWa
 		return 0, "", exists, err
 	}
 
-	address, err := s.deriveAddress(params.Blockchain, accountKey, sequence)
-	return sequence, address, nil, err
+	address, err := derive(ctx, sequence)
+	if err != nil {
+		return 0, "", nil, fmt.Errorf("generate address: %w", err)
+	}
+	return sequence, address, nil, nil
 }
 
 // allocateEVM does the same for EVM blockchains, which share one address per external wallet:

@@ -5,6 +5,12 @@ import (
 	commonv2 "github.com/dv-net/dv-proto/gen/go/eproxy/common/v2"
 )
 
+// IsSupported reports whether eproxy can serve requests for the blockchain.
+// Address generation may already support a blockchain that eproxy does not.
+func IsSupported(bc wconstants.BlockchainType) bool {
+	return ConvertBlockchain(bc) != commonv2.Blockchain_BLOCKCHAIN_UNSPECIFIED
+}
+
 // ConvertBlockchain converts wconstants.BlockchainType to commonv1.Blockchain
 func ConvertBlockchain(bc wconstants.BlockchainType) commonv2.Blockchain {
 	switch bc {
@@ -35,6 +41,10 @@ func ConvertBlockchain(bc wconstants.BlockchainType) commonv2.Blockchain {
 		return commonv2.Blockchain_BLOCKCHAIN_BITCOINCASH
 	case wconstants.BlockchainTypeDogecoin:
 		return commonv2.Blockchain_BLOCKCHAIN_DOGECOIN
+
+	// TON
+	case wconstants.BlockchainTypeTON:
+		return commonv2.Blockchain_BLOCKCHAIN_TON
 
 	default:
 		return commonv2.Blockchain_BLOCKCHAIN_UNSPECIFIED

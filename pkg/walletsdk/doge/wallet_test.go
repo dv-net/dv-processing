@@ -87,7 +87,7 @@ func TestAddressFromPrivateKey_P2PKH(t *testing.T) {
 }
 
 func TestDecodeAddressType_AllTypes(t *testing.T) {
-	mnemonic := "inform under analyst dynamic upset term identify play zone praise buffalo please"
+	mnemonic := "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 	passphrase := "testpass"
 	sdk := doge.NewWalletSDK(&doge.DogecoinMainNetParams)
 

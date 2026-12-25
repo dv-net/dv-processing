@@ -18,7 +18,7 @@ import (
 )
 
 const (
-	mnemonic        = "vague wool express sniff alley core hen symptom end rather month cave cross elder nest bright paddle use voice wife dolphin mosquito inside curve"
+	mnemonic        = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 	passphrase      = "" //nolint:gosec
 	defaultSequence = 0
 )
@@ -27,7 +27,7 @@ func Test_GenerateAddresses(t *testing.T) {
 	for i := range 5 {
 		addr, _, _, err := tron.WalletPubKeyHash(mnemonic, passphrase, uint32(i))
 		if err != nil {
-			t.Fatalf("failed to generate addresss: %v", err)
+			t.Fatalf("failed to generate address: %v", err)
 		}
 
 		fmt.Println(addr)
@@ -63,11 +63,11 @@ func TestTronWalletPubKeyHash(t *testing.T) {
 
 		{
 			walletAddress := address
-			require.Equal(t, walletAddress, "TNhpnt7RTBbqHJ6KXARXNXzP3DmCLeda9t")
+			require.Equal(t, walletAddress, "TUEZSdKsoDHQMeZwihtdoBiN46zxhGWYdH")
 			walletPublicKey := hexutil.Encode(crypto.CompressPubkey(&publicKey))
-			require.Equal(t, walletPublicKey, "0x022f7180d4139d93e139bb54eaea8950a6d63e73c1ccbdc5a67648ca46c24d7890")
+			require.Equal(t, walletPublicKey, "0x03ff21f8e64d3a3c0198edfbb7afdc79be959432e92e2f8a1984bb436a414b8edc")
 			walletPrivateKey := hexutil.Encode(crypto.FromECDSA(privateKey))
-			require.Equal(t, walletPrivateKey, "0xed809dfbae236bef30e235f4c871736205b58cf387167ded93ebcbc20865b0ef")
+			require.Equal(t, walletPrivateKey, "0xb5a4cea271ff424d7c31dc12a3e43e401df7a40d7412a15750f3f0b6b5449a28")
 
 		}
 		t.Log(address)
@@ -84,7 +84,7 @@ func TestAddressSecret(t *testing.T) {
 }
 
 func TestGetAllChainParams(t *testing.T) {
-	tc, err := tronClient(tronNodeGRPCAddr)
+	tc, err := tronClient(nodeAddr(t))
 	require.NoError(t, err)
 
 	params, err := tc.Client.GetChainParameters(context.Background(), &api.EmptyMessage{})
@@ -95,14 +95,7 @@ func TestGetAllChainParams(t *testing.T) {
 }
 
 func TestIsAccountActivated(t *testing.T) {
-	tr, err := newTronSDK(tronNodeGRPCAddr)
-	require.NoError(t, err)
-
-	ctx := testutils.GetContext()
-
-	err = tr.Start(ctx)
-	require.NoError(t, err)
-	defer tr.Stop(ctx)
+	tr := startNodeSDK(t)
 
 	tests := []struct {
 		address     string

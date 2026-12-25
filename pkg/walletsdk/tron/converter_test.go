@@ -27,13 +27,8 @@ func TestConverter(t *testing.T) {
 }
 
 func TestConverterWithNode(t *testing.T) {
-	tr, err := newTronSDK(tronNodeGRPCAddr)
-	require.NoError(t, err)
-
+	tr := startNodeSDK(t)
 	ctx := context.Background()
-
-	tr.Start(ctx)
-	defer tr.Stop(ctx)
 
 	chainParams, err := tr.ChainParams(ctx)
 	require.NoError(t, err)

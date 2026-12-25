@@ -32,6 +32,10 @@ watch:
 lint:
 	@golangci-lint run --show-stats
 
+.PHONY: test
+test:
+	go test ./...
+
 migrate:
 	go run ./cmd/app migrate $(filter-out $@,$(MAKECMDGOALS)) --silent
 

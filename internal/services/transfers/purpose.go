@@ -167,6 +167,7 @@ func (s *Service) verifyRefundSource(ctx context.Context, req *CreateTransferReq
 // depositAndSenders sums the deposit of the asset to the address and collects the deposit senders.
 //
 // Account based blockchains: the sender of the tx and the senders of the transfers to the address.
+// TON: the senders of the transfers only.
 // Btc like blockchains: the inputs are separate events with the sender only, so every input
 // address is a sender (one tx may spend inputs of several addresses).
 func depositAndSenders(
@@ -176,7 +177,8 @@ func depositAndSenders(
 ) (decimal.Decimal, []string) {
 	deposited := decimal.Zero
 	senders := make([]string, 0, 2)
-	if tx.GetAddressFrom() != "" {
+	// a TON transaction with a jetton deposit is sent by the jetton wallet of the sender
+	if tx.GetAddressFrom() != "" && blockchain != wconstants.BlockchainTypeTON {
 		senders = append(senders, tx.GetAddressFrom())
 	}
 
@@ -302,6 +304,9 @@ func (s *Service) CheckRefund(ctx context.Context, req CreateTransferRequest) (*
 	}
 
 	req.normalize()
+	if err := s.normalizeTON(&req); err != nil {
+		return nil, fmt.Errorf("invalid request: %w", err)
+	}
 
 	if !s.config.Transfers.Enabled {
 		return nil, fmt.Errorf("transfers service is disabled")

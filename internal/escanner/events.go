@@ -11,6 +11,7 @@ import (
 	"github.com/dv-net/dv-processing/internal/constants"
 	"github.com/dv-net/dv-processing/internal/models"
 	"github.com/dv-net/dv-processing/internal/services/wallets"
+	"github.com/dv-net/dv-processing/internal/services/webhooks/whevents"
 	"github.com/dv-net/dv-processing/pkg/utils"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/bch"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/tron"
@@ -23,6 +24,8 @@ type createWebhookParams struct {
 	event       *transactionsv2.Event
 	whKind      models.WebhookKind
 	checkResult wallets.CheckWalletResult
+	// balanceChange is set for WebhookKindBalanceChange only, there is no event then
+	balanceChange *whevents.BalanceChangePayload
 }
 
 func (cwp *createWebhookParams) IsTrxContractActivationDeposit(activationContractAddr string) bool {
@@ -96,6 +99,16 @@ func (p *eventPipeline) processTxEvents(ctx context.Context, txs []*transactions
 
 				if err := fn(); err != nil {
 					return fmt.Errorf("check event: %w", err)
+				}
+			}
+
+			if p.blockchain == wconstants.BlockchainTypeTON {
+				change, err := tonBalanceChange(gCtx, tx, p.bs.Wallets().CheckWallet)
+				if err != nil {
+					return fmt.Errorf("balance change: %w", err)
+				}
+				if change != nil {
+					createWhParams.Add(*change)
 				}
 			}
 			return nil

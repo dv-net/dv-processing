@@ -12,7 +12,7 @@ import (
 )
 
 const (
-	mnemonic   = "bubble edit online huge reveal forest mirror tongue glance dish august group machine hello equal"
+	mnemonic   = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 	passphrase = "asfdasdfasdfasdf" //nolint:gosec
 )
 

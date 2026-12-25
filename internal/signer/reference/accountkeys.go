@@ -2,6 +2,7 @@ package reference
 
 import (
 	"context"
+	"crypto/ed25519"
 	"errors"
 	"fmt"
 
@@ -18,6 +19,31 @@ func (s *Signer) AccountKeys(ctx context.Context, ownerID uuid.UUID) ([]signer.A
 	}
 
 	return s.accountKeys(mnemonic, passphrase)
+}
+
+// DeriveAddresses implements signer.Signer.
+func (s *Signer) DeriveAddresses(ctx context.Context, req signer.DeriveRequest) ([]signer.DerivedAddress, error) {
+	if s.sdk == nil {
+		return nil, errors.New("derive addresses: wallet sdk is not set")
+	}
+	if req.Blockchain != wconstants.BlockchainTypeTON {
+		return nil, fmt.Errorf("derive addresses: %s has account keys", req.Blockchain)
+	}
+	mnemonic, passphrase, err := s.ownerSeed(ctx, req.OwnerID)
+	if err != nil {
+		return nil, err
+	}
+
+	res := make([]signer.DerivedAddress, len(req.Sequences))
+	for i, sequence := range req.Sequences {
+		priv, address, err := s.sdk.TON.GenerateKey(mnemonic, passphrase, sequence)
+		if err != nil {
+			return nil, fmt.Errorf("derive addresses: %w", err)
+		}
+		pub, _ := priv.Public().(ed25519.PublicKey)
+		res[i] = signer.DerivedAddress{Address: address.String(), PublicKey: pub}
+	}
+	return res, nil
 }
 
 // CreateKey implements signer.Signer. The local signer keeps nothing: the mnemonic stays

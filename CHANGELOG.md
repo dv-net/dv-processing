@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning]https://semver.org/spec/v2.0.0.
 
 ### Unreleased
 
+- feat: TON (`blockchain.ton`): wallets, deposits and transfers of GRAM and jettons. Needs dv-signer that signs TON, with `ton` in `networks.enabled`, and a TON node: `blockchain.ton.node.address` is the url of its TON HTTP API v2, `https://node-ton.dv.net` by default. A hot wallet without GRAM is topped up from the processing wallet with up to 0.06 GRAM for a jetton transfer, what is not spent returns to the processing wallet. Comments (memo) are not sent: do not withdraw to exchange addresses that require one. Withdrawals with TOTP: GRAM and USDT
+- feat: `balance_change` webhook (TON hot wallets): what a transaction has changed in the GRAM balance besides a deposit and its fee - attached, sent and returned amounts, fees of sending. With the GRAM deposits without their fees it adds up to the balance of the wallet. Needs the TON explorer and the explorer proxy that return `account_fee` and `balance_change`, and dv-merchant that knows the webhook: update them before enabling TON
 - fix: native coin transfers to never-used addresses after the Ethereum Glamsterdam hard fork (EIP-8037 raises their cost from 21000 to 204600 gas): gas top-ups of new hot wallets and withdrawals to new addresses were refused by the 150000 gas cap. The cap is 500000 now, the gas limit is always taken from the estimate of the node, the 1.5x buffer is added only for recipients with code. **Update before the hard fork**
 - fix: the gas top-up of a hot wallet is sent with its own estimate instead of the estimate of the token transfer
 

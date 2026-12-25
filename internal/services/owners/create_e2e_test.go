@@ -18,6 +18,7 @@ import (
 	signerv1 "github.com/dv-net/dv-signer/api/signer/v1"
 
 	"github.com/dv-net/dv-processing/internal/config"
+	"github.com/dv-net/dv-processing/internal/dispatcher"
 	"github.com/dv-net/dv-processing/internal/services/owners"
 	"github.com/dv-net/dv-processing/internal/services/wallets"
 	"github.com/dv-net/dv-processing/internal/signer"
@@ -27,6 +28,8 @@ import (
 	"github.com/dv-net/dv-processing/pkg/walletsdk"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/wconstants"
 )
+
+const ton = wconstants.BlockchainTypeTON
 
 // TestE2ECreateOwner creates owners as dv-merchant does (PrepareCreate, the mnemonic sealed
 // by the client, Create) against a migrated empty database (DV_PG_E2E_*) and a real
@@ -56,13 +59,18 @@ func TestE2ECreateOwner(t *testing.T) {
 	identity, err := conf.Identity()
 	require.NoError(t, err)
 	keys := wallets.NewSignerKeys(st)
-	rem, err := remote.New(conf, keys, map[wconstants.BlockchainType]uint64{
+	rem, err := remote.New(conf, keys, remote.Networks{EVMChainIDs: map[wconstants.BlockchainType]uint64{
 		wconstants.BlockchainTypeEthereum:          1,
 		wconstants.BlockchainTypeBinanceSmartChain: 56,
-	})
+	}, TON: true})
 	require.NoError(t, err)
-	walletsSvc := wallets.New(l, &config.Config{}, st, nil, walletsdk.New(walletsdk.Config{}), rem, keys, identity)
-	svc := owners.New(&config.Config{}, st, walletsSvc, rem)
+	broker := dispatcher.New()
+	go broker.CreatedHotWalletDispatcher().Start()
+	sdk := walletsdk.New(walletsdk.Config{})
+	tonConf := &config.Config{}
+	tonConf.Blockchain.TON.Enabled = true
+	walletsSvc := wallets.New(l, tonConf, st, broker, sdk, rem, keys, identity)
+	svc := owners.New(tonConf, st, walletsSvc, rem)
 
 	clientID, otherClient := uuid.New(), uuid.New()
 	for _, id := range []uuid.UUID{clientID, otherClient} {
@@ -143,6 +151,28 @@ func TestE2ECreateOwner(t *testing.T) {
 		var wallets int
 		require.NoError(t, db.QueryRow(ctx, `select count(*) from processing_wallets where owner_id = $1`, created.ID).Scan(&wallets))
 		require.Equal(t, len(wconstants.AllBlockchains), wallets)
+	})
+
+	t.Run("TON wallets are derived by dv-signer", func(t *testing.T) {
+		processing, err := walletsSvc.Processing().GetByBlockchain(ctx, created.ID, ton)
+		require.NoError(t, err)
+		want, err := sdk.TON.AddressWallet(mnemonic, "", 0)
+		require.NoError(t, err)
+		require.Equal(t, want, processing.Address)
+
+		for range 2 {
+			params := wallets.CreateHotWalletParams{OwnerID: created.ID, Blockchain: ton, ExternalWalletID: uuid.NewString()}
+			hot, err := walletsSvc.Hot().Create(ctx, params)
+			require.NoError(t, err)
+			require.Positive(t, hot.Sequence, "0 is the processing wallet")
+			want, err := sdk.TON.AddressWallet(mnemonic, "", uint32(hot.Sequence))
+			require.NoError(t, err)
+			require.Equal(t, want, hot.Address)
+
+			again, err := walletsSvc.Hot().Create(ctx, params)
+			require.NoError(t, err)
+			require.Equal(t, hot.Address, again.Address, "the same external wallet")
+		}
 	})
 
 	t.Run("the reservation is taken once", func(t *testing.T) {

@@ -140,14 +140,15 @@ func openSignerTools(ctx context.Context, cl *cli.Command) (*signerTools, error)
 	}
 	st := store.New(psql)
 	keys := wallets.NewSignerKeys(st)
-	rem, err := remote.New(conf.Signer, keys, nil)
+	rem, err := remote.New(conf.Signer, keys, remote.Networks{TON: conf.Blockchain.TON.Enabled})
 	if err != nil {
 		return nil, fmt.Errorf("dv-signer client: %w", err)
 	}
+	sdk := walletsdk.New(walletsdk.Config{TON: walletsdk.TonConfig{Network: conf.Blockchain.TON.Network}})
 	return &signerTools{
 		st:       st,
 		rem:      rem,
-		svc:      wallets.New(l, conf, st, nil, walletsdk.New(walletsdk.Config{}), rem, keys, identity),
+		svc:      wallets.New(l, conf, st, nil, sdk, rem, keys, identity),
 		identity: identity,
 		close:    func() { _ = l.Sync() },
 	}, nil

@@ -222,7 +222,7 @@ func (s *Service) checkEVMRefundFee(ctx context.Context, req *CreateTransferRequ
 
 	req.stateData = map[string]any{
 		stateKeyHandlerEstimatedResources: estimateResult,
-		"refund_estimated_fee":            fee,
+		stateKeyRefundEstimatedFee:        fee,
 	}
 	req.refundEstimatedFee = &fee
 

@@ -72,6 +72,9 @@ func (s *ProcessingWallets) Create(ctx context.Context, params CreateProcessingW
 	if err := params.Validate(); err != nil {
 		return nil, fmt.Errorf("validation error: %w", err)
 	}
+	if err := checkWalletsEnabled(s.config, params.Blockchain); err != nil {
+		return nil, err
+	}
 
 	addressType, err := AddressTypeByBlockchain(params.Blockchain)
 	if err != nil {
@@ -113,9 +116,9 @@ func (s *ProcessingWallets) create(
 	txOpt := repos.WithTx(tx)
 
 	// the account key is fetched before the counter lock: it may ask the signer
-	accountKey, err := s.keys.Key(ctx, tx, params.OwnerID, params.Blockchain, addressType)
+	derive, err := s.keys.deriver(ctx, tx, params.OwnerID, params.Blockchain, addressType)
 	if err != nil {
-		return nil, false, fmt.Errorf("get account key: %w", err)
+		return nil, false, err
 	}
 
 	// allocate the sequence; the counter row stays locked until the transaction ends
@@ -133,10 +136,10 @@ func (s *ProcessingWallets) create(
 		return nil, false, fmt.Errorf("get processing wallet: %w", err)
 	}
 
-	// derive the address from the owner's account key: no seed in processing
-	address, err := s.keys.sdk.AddressFromAccount(params.Blockchain, accountKey, uint32(sequence)) //nolint:gosec
+	// no seed in processing: from the owner's account key or, for TON, by the signer
+	address, err := derive(ctx, sequence)
 	if err != nil {
-		return nil, false, fmt.Errorf("generate adresses: %w", err)
+		return nil, false, fmt.Errorf("generate address: %w", err)
 	}
 
 	createParams := repo_wallets_processing.CreateParams{
@@ -276,30 +279,7 @@ func (s *ProcessingWallets) GetByBlockchainAndAddress(ctx context.Context, block
 	return data, nil
 }
 
-// GetAllNotCreatedWallets returns all not created wallets.
+// GetAllNotCreatedWallets returns the missing processing wallets of owners.
 func (s *ProcessingWallets) GetAllNotCreatedWallets(ctx context.Context) ([]*repo_wallets_processing.GetAllNotCreatedWalletsRow, error) {
-	return s.store.Wallets().Processing().GetAllNotCreatedWallets(ctx, wconstants.AllBlockchains.Strings())
-}
-
-func (s *ProcessingWallets) checkNotCreatedWallets(ctx context.Context) (int, error) {
-	notCreatedWallets, err := s.GetAllNotCreatedWallets(ctx)
-	if err != nil {
-		return 0, fmt.Errorf("get all not created wallets: %w", err)
-	}
-
-	for _, wallet := range notCreatedWallets {
-		blockchain := wconstants.BlockchainType(wallet.Blockchain)
-		if !blockchain.Valid() {
-			return 0, fmt.Errorf("invalid blockchain: %s", wallet.Blockchain)
-		}
-
-		if _, err := s.Create(ctx, CreateProcessingWalletParams{
-			OwnerID:    wallet.OwnerID,
-			Blockchain: blockchain,
-		}); err != nil {
-			return 0, fmt.Errorf("create wallet for owner %s and blockchain %s: %w", wallet.OwnerID, wallet.Blockchain, err)
-		}
-	}
-
-	return len(notCreatedWallets), nil
+	return s.store.Wallets().Processing().GetAllNotCreatedWallets(ctx, s.config.Blockchain.WalletBlockchains().Strings())
 }

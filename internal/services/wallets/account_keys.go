@@ -119,7 +119,92 @@ func (s *AccountKeys) fetch(
 	return row, err
 }
 
-// Address derives the address of the sequence from the owner's account key.
+// addressDeriver derives the address of a sequence.
+type addressDeriver func(ctx context.Context, sequence int32) (string, error)
+
+// deriver returns the address derivation of (owner, blockchain, address type). The account
+// key is fetched here, before the caller locks a sequence: it may ask the signer. For a
+// blockchain without account keys (TON) every address is asked from the signer.
+func (s *AccountKeys) deriver(
+	ctx context.Context,
+	tx pgx.Tx,
+	ownerID uuid.UUID,
+	blockchain wconstants.BlockchainType,
+	addressType string,
+) (addressDeriver, error) {
+	if !walletsdk.HasAccountKey(blockchain) {
+		// read in tx: the link of an owner being created is not committed yet
+		keyID, err := s.store.Wallets().Common(repos.WithTx(tx)).GetSignerKeyID(ctx, ownerID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, fmt.Errorf("signer key of owner %s: %w", ownerID, signer.ErrNoKey)
+		}
+		if err != nil {
+			return nil, fmt.Errorf("get signer key of owner %s: %w", ownerID, err)
+		}
+		return func(ctx context.Context, sequence int32) (string, error) {
+			addresses, err := s.signerAddresses(ctx, ownerID, keyID, blockchain, []int32{sequence})
+			if err != nil {
+				return "", err
+			}
+			return addresses[0], nil
+		}, nil
+	}
+
+	key, err := s.Key(ctx, tx, ownerID, blockchain, addressType)
+	if err != nil {
+		return nil, fmt.Errorf("get account key: %w", err)
+	}
+	return func(_ context.Context, sequence int32) (string, error) {
+		if sequence < 0 {
+			return "", fmt.Errorf("negative sequence %d", sequence)
+		}
+		return s.sdk.AddressFromAccount(blockchain, key, uint32(sequence))
+	}, nil
+}
+
+// signerAddresses asks the signer for the addresses of the sequences and checks each against
+// its public key: a signer of another TON network returns other addresses.
+func (s *AccountKeys) signerAddresses(
+	ctx context.Context,
+	ownerID uuid.UUID,
+	keyID string,
+	blockchain wconstants.BlockchainType,
+	sequences []int32,
+) ([]string, error) {
+	if blockchain != wconstants.BlockchainTypeTON {
+		return nil, fmt.Errorf("addresses of %s are not derived by the signer", blockchain)
+	}
+	req := signer.DeriveRequest{OwnerID: ownerID, KeyID: keyID, Blockchain: blockchain, Sequences: make([]uint32, len(sequences))}
+	for i, sequence := range sequences {
+		if sequence < 0 {
+			return nil, fmt.Errorf("negative sequence %d", sequence)
+		}
+		req.Sequences[i] = uint32(sequence)
+	}
+
+	derived, err := s.signer.DeriveAddresses(ctx, req)
+	if err != nil {
+		return nil, fmt.Errorf("derive %s addresses in the signer: %w", blockchain, err)
+	}
+	if len(derived) != len(sequences) {
+		return nil, fmt.Errorf("the signer returned %d %s addresses for %d", len(derived), blockchain, len(sequences))
+	}
+
+	res := make([]string, len(derived))
+	for i, d := range derived {
+		if len(d.PublicKey) != ed25519.PublicKeySize {
+			return nil, fmt.Errorf("the signer returned a malformed %s public key", blockchain)
+		}
+		if want := s.sdk.TON.WalletAddress(d.PublicKey).String(); d.Address != want {
+			return nil, fmt.Errorf("the signer returned %s address %s, expected %s: networks.testnet of dv-signer must match blockchain.ton.network",
+				blockchain, d.Address, want)
+		}
+		res[i] = d.Address
+	}
+	return res, nil
+}
+
+// Address derives the address of the sequence.
 func (s *AccountKeys) Address(
 	ctx context.Context,
 	tx pgx.Tx,
@@ -128,16 +213,12 @@ func (s *AccountKeys) Address(
 	addressType string,
 	sequence int32,
 ) (string, error) {
-	if sequence < 0 {
-		return "", fmt.Errorf("negative sequence %d", sequence)
-	}
-
-	key, err := s.Key(ctx, tx, ownerID, blockchain, addressType)
+	derive, err := s.deriver(ctx, tx, ownerID, blockchain, addressType)
 	if err != nil {
 		return "", err
 	}
 
-	return s.sdk.AddressFromAccount(blockchain, key, uint32(sequence))
+	return derive(ctx, sequence)
 }
 
 // Create hands the mnemonic of a new owner (req.OwnerID) to the signer and stores the

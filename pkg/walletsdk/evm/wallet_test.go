@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	mnemonic        = "vague wool express sniff alley core hen symptom end rather month cave cross elder nest bright paddle use voice wife dolphin mosquito inside curve"
+	mnemonic        = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 	passphrase      = "" //nolint:gosec
 	defaultSequence = 0
 )

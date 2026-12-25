@@ -24,9 +24,8 @@ var _ signer.Migrator = (*Signer)(nil)
 // MigrateOwner implements signer.Migrator: the secrets are sealed to the import key
 // (verified with the identity key), the wallets go in the clear. dv-signer re-derives the
 // processing wallets and the first hot wallets (at most 1000 in all); the caller checks
-// every wallet against the returned account keys. Wallets of blockchains dv-signer has no
-// chain for (TON) and of EVM blockchains that are not enabled are left out, as their cold
-// wallets: a disabled EVM blockchain is bound when enabled.
+// every wallet against the returned account keys. Wallets of blockchains that are not
+// enabled (Networks) are left out, as their cold wallets: they are bound when enabled.
 func (s *Signer) MigrateOwner(ctx context.Context, m signer.Migration) (signer.MigrationResult, error) {
 	var res signer.MigrationResult
 	ownerRef := m.OwnerID.String()
@@ -49,7 +48,7 @@ func (s *Signer) MigrateOwner(ctx context.Context, m signer.Migration) (signer.M
 
 	var cold []*signerv1.MigratedColdWallets
 	for blockchain, addresses := range m.Cold {
-		if _, err := s.binding(blockchain, 0); err != nil {
+		if !s.bindable(blockchain) {
 			continue
 		}
 		chain, err := signerpb.BlockchainChain(blockchain)

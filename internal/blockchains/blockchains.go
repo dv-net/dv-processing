@@ -13,6 +13,7 @@ import (
 	"github.com/dv-net/dv-processing/pkg/walletsdk/doge"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/evm"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/ltc"
+	"github.com/dv-net/dv-processing/pkg/walletsdk/ton"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/tron"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/wconstants"
 	"github.com/ethereum/go-ethereum/rpc"
@@ -35,6 +36,9 @@ type Blockchains struct {
 	Litecoin    *ltc.LTC
 	BitcoinCash *bch.BCH
 	Dogecoin    *doge.Doge
+
+	// TON
+	TON *ton.Node
 }
 
 func New(ctx context.Context, conf config.Blockchain, sdk *walletsdk.SDK) (*Blockchains, error) {
@@ -89,6 +93,11 @@ func New(ctx context.Context, conf config.Blockchain, sdk *walletsdk.SDK) (*Bloc
 		if err != nil {
 			return nil, fmt.Errorf("failed to init tron service: %w", err)
 		}
+	}
+
+	// init ton
+	if conf.TON.Enabled {
+		bc.TON = ton.NewNode(conf.TON.ConvertToSDKConfig(identity))
 	}
 
 	// init ethereum

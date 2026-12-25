@@ -11,6 +11,7 @@ import (
 	commonv1 "github.com/dv-net/dv-processing/api/processing/common/v1"
 	walletv1 "github.com/dv-net/dv-processing/api/processing/wallet/v1"
 	"github.com/dv-net/dv-processing/api/processing/wallet/v1/walletv1connect"
+	"github.com/dv-net/dv-processing/internal/eproxy"
 	"github.com/dv-net/dv-processing/internal/models"
 	"github.com/dv-net/dv-processing/internal/services/baseservices"
 	"github.com/dv-net/dv-processing/internal/services/owners"
@@ -154,7 +155,8 @@ func (s *walletsServer) GetOwnerProcessingWallets(
 			Assets:     new(walletv1.Assets),
 		}
 
-		if request.Msg.Tiny != nil && *request.Msg.Tiny {
+		// balances are unavailable for blockchains eproxy does not support yet (e.g. TON)
+		if (request.Msg.Tiny != nil && *request.Msg.Tiny) || !eproxy.IsSupported(wallet.Blockchain) {
 			items = append(items, walletPreview)
 			continue
 		}

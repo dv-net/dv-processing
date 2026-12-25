@@ -36,7 +36,7 @@ func newSigner(
 		return nil, nil, err
 	}
 
-	rem, err := remote.New(conf.Signer, signerKeys, evmChainIDs(ctx, l, bc))
+	rem, err := remote.New(conf.Signer, signerKeys, remote.Networks{EVMChainIDs: evmChainIDs(ctx, l, bc), TON: conf.Blockchain.TON.Enabled})
 	if err != nil {
 		return nil, nil, fmt.Errorf("dv-signer client: %w", err)
 	}

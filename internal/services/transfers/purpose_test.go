@@ -43,6 +43,18 @@ func TestDepositAndSenders(t *testing.T) {
 		assert.Equal(t, []string{"0xSender", "0xSender"}, senders)
 	})
 
+	t.Run("ton: the jetton wallet that sent the tx is not a sender", func(t *testing.T) {
+		jettonWallet := "UQjetton-wallet"
+		tx := &transactionsv2.Transaction{
+			AddressFrom: &jettonWallet,
+			Events:      []*transactionsv2.Event{transferEvent("UQsender", deposit, "0:b1", "10")},
+		}
+
+		deposited, senders := depositAndSenders(wconstants.BlockchainTypeTON, tx, deposit, "0:b1")
+		assert.True(t, deposited.Equal(decimal.NewFromInt(10)))
+		assert.Equal(t, []string{"UQsender"}, senders)
+	})
+
 	t.Run("btc: every input address is a sender", func(t *testing.T) {
 		tx := &transactionsv2.Transaction{
 			Events: []*transactionsv2.Event{

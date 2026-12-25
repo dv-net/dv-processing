@@ -33,10 +33,10 @@ func TestE2EMigrateOwner(t *testing.T) {
 
 	ownerID := uuid.New()
 	keys := keyIDs{}
-	rem, err := remote.New(conf, keys, map[wconstants.BlockchainType]uint64{
+	rem, err := remote.New(conf, keys, remote.Networks{EVMChainIDs: map[wconstants.BlockchainType]uint64{
 		wconstants.BlockchainTypeEthereum:          1,
 		wconstants.BlockchainTypeBinanceSmartChain: 56,
-	})
+	}})
 	require.NoError(t, err)
 
 	// the addresses processing issued with the local signer

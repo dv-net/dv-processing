@@ -1,11 +1,14 @@
 package btc_test
 
 import (
+	"encoding/hex"
 	"fmt"
 	"testing"
 
 	"github.com/btcsuite/btcd/btcec/v2"
+	"github.com/btcsuite/btcd/btcutil"
 	"github.com/btcsuite/btcd/chaincfg"
+	"github.com/btcsuite/btcd/txscript"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/btc"
 	"github.com/shopspring/decimal"
 	"github.com/stretchr/testify/assert"
@@ -45,6 +48,16 @@ func TestAddOutput(t *testing.T) {
 	assert.Equal(t, 1, len(builder.MsgTx().TxOut))
 }
 
+// pkScriptOf returns the hex encoded output script that pays to the address.
+func pkScriptOf(t *testing.T, address btcutil.Address) string {
+	t.Helper()
+
+	script, err := txscript.PayToAddrScript(address)
+	require.NoError(t, err)
+
+	return hex.EncodeToString(script)
+}
+
 func TestSignTx(t *testing.T) {
 	chainParams := &chaincfg.MainNetParams
 	builder := btc.NewTxBuilder(chainParams)
@@ -52,9 +65,12 @@ func TestSignTx(t *testing.T) {
 	privKey, err := btcec.NewPrivateKey()
 	require.NoError(t, err)
 
+	address, err := btcutil.NewAddressWitnessPubKeyHash(btcutil.Hash160(privKey.PubKey().SerializeCompressed()), chainParams)
+	require.NoError(t, err)
+
 	input := btc.TxInput{
 		PrivateKey: privKey,
-		PkScript:   "0014a04c9b4d0d3b7c80b327b3e81f148e892cb22718",
+		PkScript:   pkScriptOf(t, address),
 		Hash:       "55cce9fb5866aa592695b8f3f91bea1c64f6c0cb6fec513e6e67f020aa6c27bf",
 		Sequence:   0,
 		Amount:     1000,
@@ -78,7 +94,7 @@ func TestCalculateTxSize(t *testing.T) {
 
 	builder.AddInput(btc.TxInput{
 		PrivateKey: addrData.PrivateKey,
-		PkScript:   "0014a04c9b4d0d3b7c80b327b3e81f148e892cb22718",
+		PkScript:   pkScriptOf(t, addrData.Address),
 		Hash:       "0c1a00189296a937e9bbee4114eb4283edb700834624924e48ca44d04281d712",
 		Sequence:   0,
 		Amount:     1000,

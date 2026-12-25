@@ -21,6 +21,8 @@ type Querier interface {
 	GetByTransfer(ctx context.Context, transferID uuid.UUID) ([]*models.TransferTransaction, error)
 	UpdatePendingTxExpense(ctx context.Context, arg UpdatePendingTxExpenseParams) error
 	UpdateStatus(ctx context.Context, iD uuid.UUID, status models.TransferTransactionsStatus) error
+	// replaces the hash of a TON message with the hash of the transaction that delivered it
+	UpdateTxHash(ctx context.Context, iD uuid.UUID, txHash string) error
 }
 
 var _ Querier = (*Queries)(nil)

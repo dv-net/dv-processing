@@ -105,8 +105,11 @@ func tronReclaimResourceCMD() *cli.Command {
 			appCtx := context.WithValue(ctx, constants.ProcessingIDParamName, pID)
 			appCtx = context.WithValue(appCtx, constants.ProcessingVersionParamName, systemSvc.SystemVersion(ctx))
 
+			// init wallet sdk
+			sdk := walletsdk.New(walletsdk.Config{TON: walletsdk.TonConfig{Network: conf.Blockchain.TON.Network}})
+
 			// init explorer proxy service
-			explorerProxySvc, err := eproxy.New(appCtx, conf.ExplorerProxy)
+			explorerProxySvc, err := eproxy.New(appCtx, conf.ExplorerProxy, sdk.TON)
 			if err != nil {
 				return fmt.Errorf("failed to init eproxy service: %w", err)
 			}
@@ -129,9 +132,6 @@ func tronReclaimResourceCMD() *cli.Command {
 			defer func() {
 				_ = tronService.Stop(appCtx)
 			}()
-
-			// init wallet sdk
-			sdk := walletsdk.New(walletsdk.Config{})
 
 			bc, err := blockchains.New(appCtx, conf.Blockchain, sdk)
 			if err != nil {

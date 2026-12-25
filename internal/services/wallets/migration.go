@@ -127,9 +127,19 @@ func (s *Service) checkMigratedAddresses(ctx context.Context, tx pgx.Tx, m Migra
 		wallets = append(wallets, wallet{"processing", w.Blockchain, w.Address, w.Sequence})
 	}
 
+	// wallets without an account key (TON): their addresses are asked from dv-signer at once
+	var (
+		tonWallets   []wallet
+		tonSequences []int32
+	)
 	for _, w := range wallets {
 		if w.sequence < 0 {
 			return 0, fmt.Errorf("%s wallet %s %s: negative sequence", w.kind, w.blockchain, w.address)
+		}
+		if w.blockchain == wconstants.BlockchainTypeTON {
+			tonWallets = append(tonWallets, w)
+			tonSequences = append(tonSequences, w.sequence)
+			continue
 		}
 		chain, err := walletsdk.AccountChainOf(w.blockchain)
 		if err != nil {
@@ -149,6 +159,19 @@ func (s *Service) checkMigratedAddresses(ctx context.Context, tx pgx.Tx, m Migra
 		if !matched {
 			return 0, fmt.Errorf("%s wallet %s %s (sequence %d) does not derive from the dv-signer key: addresses would change",
 				w.kind, w.blockchain, w.address, w.sequence)
+		}
+	}
+
+	if len(tonWallets) > 0 {
+		addresses, err := s.accountKeys.signerAddresses(ctx, m.OwnerID, m.KeyID, wconstants.BlockchainTypeTON, tonSequences)
+		if err != nil {
+			return 0, err
+		}
+		for i, w := range tonWallets {
+			if addresses[i] != w.address {
+				return 0, fmt.Errorf("%s wallet %s %s (sequence %d) does not derive from the dv-signer key: addresses would change",
+					w.kind, w.blockchain, w.address, w.sequence)
+			}
 		}
 	}
 	return len(wallets), nil

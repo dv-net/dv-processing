@@ -91,20 +91,6 @@ func startCMD() *cli.Command { //nolint:funlen
 				launcher.WithAppStartStopLog(true),
 			)
 
-			// init explorer proxy service
-			explorerProxySvc, err := eproxy.New(appCtx, conf.ExplorerProxy)
-			if err != nil {
-				return fmt.Errorf("failed to init eproxy service: %w", err)
-			}
-
-			var rmanagerSvc *rmanager.Service
-			if conf.ResourceManager.Enabled {
-				rmanagerSvc, err = rmanager.New(appCtx, l, conf)
-				if err != nil {
-					return fmt.Errorf("init resource manager service: %w", err)
-				}
-			}
-
 			// init wallet sdk
 			sdk := walletsdk.New(walletsdk.Config{
 				Bitcoin: walletsdk.BitcoinConfig{
@@ -116,7 +102,24 @@ func startCMD() *cli.Command { //nolint:funlen
 				BitcoinCash: walletsdk.BitcoinCashConfig{
 					Network: conf.Blockchain.BitcoinCash.Network,
 				},
+				TON: walletsdk.TonConfig{
+					Network: conf.Blockchain.TON.Network,
+				},
 			})
+
+			// init explorer proxy service
+			explorerProxySvc, err := eproxy.New(appCtx, conf.ExplorerProxy, sdk.TON)
+			if err != nil {
+				return fmt.Errorf("failed to init eproxy service: %w", err)
+			}
+
+			var rmanagerSvc *rmanager.Service
+			if conf.ResourceManager.Enabled {
+				rmanagerSvc, err = rmanager.New(appCtx, l, conf)
+				if err != nil {
+					return fmt.Errorf("init resource manager service: %w", err)
+				}
+			}
 
 			// init blockchains
 			bc, err := blockchains.New(appCtx, conf.Blockchain, sdk)

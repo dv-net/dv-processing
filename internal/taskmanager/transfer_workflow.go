@@ -15,6 +15,7 @@ import (
 	"github.com/dv-net/dv-processing/internal/fsm/fsmdoge"
 	"github.com/dv-net/dv-processing/internal/fsm/fsmevm"
 	"github.com/dv-net/dv-processing/internal/fsm/fsmltc"
+	"github.com/dv-net/dv-processing/internal/fsm/fsmton"
 	"github.com/dv-net/dv-processing/internal/fsm/fsmtron"
 	"github.com/dv-net/dv-processing/internal/models"
 	"github.com/dv-net/dv-processing/internal/services/baseservices"
@@ -70,6 +71,8 @@ func (s *TransferWorkflowWorker) Work(ctx context.Context, job *river.Job[Transf
 		wconstants.BlockchainTypeLitecoin:    s.handleLtcFSM,
 		wconstants.BlockchainTypeBitcoinCash: s.handleBchFSM,
 		wconstants.BlockchainTypeDogecoin:    s.handleDogeFSM,
+
+		wconstants.BlockchainTypeTON: s.handleTonFSM,
 	}
 
 	handler, ok := handlers[transfer.Blockchain]
@@ -171,6 +174,19 @@ func (s *TransferWorkflowWorker) handleTronFSM(ctx context.Context, transfer *mo
 	fsm, err := fsmtron.NewFSM(s.logger, s.config, s.store, s.bs, transfer)
 	if err != nil {
 		return fmt.Errorf("create tron fsm: %w", err)
+	}
+
+	return fsm.Run(ctx)
+}
+
+func (s *TransferWorkflowWorker) handleTonFSM(ctx context.Context, transfer *models.Transfer) error {
+	if !s.config.Blockchain.TON.Enabled {
+		return fmt.Errorf("ton blockchain is disabled in config: %w", river.JobSnooze(time.Minute))
+	}
+
+	fsm, err := fsmton.NewFSM(s.logger, s.store, s.bs, transfer)
+	if err != nil {
+		return fmt.Errorf("create ton fsm: %w", err)
 	}
 
 	return fsm.Run(ctx)

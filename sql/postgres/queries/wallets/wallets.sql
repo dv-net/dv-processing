@@ -15,6 +15,22 @@ values (@owner_id, @blockchain, @sequence::int + 1)
 on conflict (owner_id, blockchain) do update
   set next_sequence = greatest(owner_sequences.next_sequence, excluded.next_sequence);
 
+-- name: LockEVMSequences :exec
+-- Serializes hot wallet creation of the owner in all EVM blockchains until the transaction
+-- ends: they share one sequence per external wallet, the counter row covers one blockchain.
+select pg_advisory_xact_lock(hashtextextended('dv-processing/evm-sequences/' || @owner_id::uuid::text, 0));
+
+-- name: MaxNextSequence :one
+-- Returns the highest counter of the owner in the blockchains: this sequence and the ones
+-- above it are not used in any of them.
+select coalesce(max(next_sequence), 0)::int from owner_sequences
+where owner_id = @owner_id and blockchain = any(@blockchains::text[]);
+
+-- name: IsSequenceUsed :one
+-- Reports whether a wallet, hot or processing, has taken the sequence in the blockchain.
+select exists(select 1 from wallet_sequences
+where owner_id = @owner_id and blockchain = @blockchain and sequence = @sequence);
+
 -- name: RegisterSequence :exec
 -- Records a sequence as used, in the same transaction as the wallet insert. A second wallet
 -- with the same (owner, blockchain, sequence), hot or processing, fails on the primary key.

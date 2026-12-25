@@ -58,6 +58,10 @@ type CreateHotWalletParams struct {
 // the counter row stays locked until commit, so concurrent creations for the same owner
 // and blockchain get different sequences and see each other's wallets.
 func (s *HotWallets) Create(ctx context.Context, params CreateHotWalletParams, opts ...repos.Option) (*models.HotWallet, error) {
+	if err := checkWalletsEnabled(s.config, params.Blockchain); err != nil {
+		return nil, err
+	}
+
 	var (
 		newItem *models.HotWallet
 		created bool
@@ -95,84 +99,25 @@ func (s *HotWallets) Create(ctx context.Context, params CreateHotWalletParams, o
 // create allocates a sequence and inserts the wallet in tx. If a concurrent request has already
 // created an active wallet for the same external id, it returns that wallet and created=false.
 func (s *HotWallets) create(ctx context.Context, tx pgx.Tx, params CreateHotWalletParams) (*models.HotWallet, bool, error) {
-	txOpt := repos.WithTx(tx)
-
-	// EVM blockchains share one address per external wallet: reuse the sequence and address
-	// of the same external wallet in another EVM blockchain.
-	var existsEVM *models.HotWallet
+	var (
+		sequence int32
+		address  string
+		exists   *models.HotWallet
+		err      error
+	)
 	if params.Blockchain.IsEVM() {
-		existsEVMAddresses, err := s.store.Wallets().Hot(txOpt).FindEVMByExternalID(ctx,
-			params.ExternalWalletID,
-			wconstants.EVMBlockchains().Strings(),
-			params.OwnerID,
-		)
-		if err != nil {
-			return nil, false, fmt.Errorf("find evm address by external id: %w", err)
-		}
-
-		if len(existsEVMAddresses) > 0 {
-			existsEVM = existsEVMAddresses[0]
-		}
-	}
-
-	// the account key is fetched before the counter lock: it may ask the signer
-	var accountKey walletsdk.AccountKey
-	if existsEVM == nil {
-		var err error
-		accountKey, err = s.keys.Key(ctx, tx, params.OwnerID, params.Blockchain, params.AddressType)
-		if err != nil {
-			return nil, false, fmt.Errorf("get account key: %w", err)
-		}
-	}
-
-	// take the counter lock of (owner, blockchain): reserve the reused sequence or allocate the next one
-	var sequence int32
-	if existsEVM != nil {
-		sequence = existsEVM.Sequence
-		if err := s.store.Wallets().Common(txOpt).ReserveSequence(ctx, repo_wallets.ReserveSequenceParams{
-			OwnerID:    params.OwnerID,
-			Blockchain: params.Blockchain,
-			Sequence:   sequence,
-		}); err != nil {
-			return nil, false, fmt.Errorf("reserve sequence of %s: %w", params.Blockchain.String(), err)
-		}
+		sequence, address, exists, err = s.allocateEVM(ctx, tx, params)
 	} else {
-		var err error
-		sequence, err = s.store.Wallets().Common(txOpt).NextSequence(ctx, params.OwnerID, params.Blockchain)
-		if err != nil {
-			return nil, false, fmt.Errorf("get sequence of %s: %w", params.Blockchain.String(), err)
-		}
+		sequence, address, exists, err = s.allocate(ctx, tx, params)
 	}
-
-	// under the lock: a concurrent request may have created the wallet already
-	isDirty := false
-	exists, err := s.store.Wallets().Hot(txOpt).Find(ctx, FindHotWalletsParams{
-		OwnerID:          &params.OwnerID,
-		Blockchain:       &params.Blockchain,
-		ExternalWalletID: &params.ExternalWalletID,
-		IsDirty:          &isDirty,
-	})
 	if err != nil {
-		return nil, false, fmt.Errorf("find hot wallets: %w", err)
+		return nil, false, err
+	}
+	if exists != nil {
+		return exists, false, nil
 	}
 
-	for _, wallet := range exists.Items {
-		if wallet.IsActive {
-			return wallet, false, nil
-		}
-	}
-
-	var address string
-	if existsEVM != nil {
-		address = existsEVM.Address
-	} else {
-		// derive the address from the owner's account key: no seed in processing
-		address, err = s.keys.sdk.AddressFromAccount(params.Blockchain, accountKey, uint32(sequence)) //nolint:gosec
-		if err != nil {
-			return nil, false, fmt.Errorf("generate adresses: %w", err)
-		}
-	}
-
+	txOpt := repos.WithTx(tx)
 	createParams := repo_wallets_hot.CreateParams{
 		Blockchain:       params.Blockchain,
 		Address:          address,
@@ -201,6 +146,193 @@ func (s *HotWallets) create(ctx context.Context, tx pgx.Tx, params CreateHotWall
 	}
 
 	return newItem, true, nil
+}
+
+// allocate takes the next sequence of (owner, blockchain) and derives its address. It returns
+// the active wallet of the external id instead, if there is one.
+func (s *HotWallets) allocate(ctx context.Context, tx pgx.Tx, params CreateHotWalletParams) (int32, string, *models.HotWallet, error) {
+	// the account key is fetched before the counter lock: it may ask the signer. TON has none,
+	// its address is asked from the signer under the lock, bounded by signer.timeout
+	derive, err := s.keys.deriver(ctx, tx, params.OwnerID, params.Blockchain, params.AddressType)
+	if err != nil {
+		return 0, "", nil, err
+	}
+
+	// the counter row stays locked until the transaction ends
+	sequence, err := s.store.Wallets().Common(repos.WithTx(tx)).NextSequence(ctx, params.OwnerID, params.Blockchain)
+	if err != nil {
+		return 0, "", nil, fmt.Errorf("get sequence of %s: %w", params.Blockchain.String(), err)
+	}
+
+	// under the lock: a concurrent request may have created the wallet already
+	exists, err := s.findActive(ctx, tx, params)
+	if err != nil || exists != nil {
+		return 0, "", exists, err
+	}
+
+	address, err := derive(ctx, sequence)
+	if err != nil {
+		return 0, "", nil, fmt.Errorf("generate address: %w", err)
+	}
+	return sequence, address, nil, nil
+}
+
+// allocateEVM does the same for EVM blockchains, which share one address per external wallet:
+// the sequence and address of the same external wallet in another EVM blockchain are reused.
+//
+// Every blockchain has its own counter, so a sequence that is next in one of them may be taken
+// in another one. Hence creations of one owner are serialized across all EVM blockchains and
+// a new sequence is above the counters of all of them: it stays free for the external wallet
+// in the blockchains it is created in later, except when a processing wallet takes it. If the
+// shared sequence is taken anyway (wallets created before this rule), the wallet gets a new
+// one, and its address differs from the other blockchains: two wallets never share an address
+// in one blockchain.
+func (s *HotWallets) allocateEVM(ctx context.Context, tx pgx.Tx, params CreateHotWalletParams) (int32, string, *models.HotWallet, error) {
+	common := s.store.Wallets().Common(repos.WithTx(tx))
+
+	shared, err := s.findEVM(ctx, tx, params)
+	if err != nil {
+		return 0, "", nil, err
+	}
+
+	// the account key is fetched before the lock: it may ask the signer. A wallet with a shared
+	// address does not need it, unless the shared sequence is taken.
+	var accountKey *walletsdk.AccountKey
+	fetchKey := func() error {
+		key, err := s.keys.Key(ctx, tx, params.OwnerID, params.Blockchain, params.AddressType)
+		if err != nil {
+			return fmt.Errorf("get account key: %w", err)
+		}
+		accountKey = &key
+		return nil
+	}
+	if shared == nil {
+		if err := fetchKey(); err != nil {
+			return 0, "", nil, err
+		}
+	}
+
+	if err := common.LockEVMSequences(ctx, params.OwnerID); err != nil {
+		return 0, "", nil, fmt.Errorf("lock evm sequences: %w", err)
+	}
+
+	// under the lock: concurrent requests may have created the wallet in this or in another
+	// EVM blockchain already
+	exists, err := s.findActive(ctx, tx, params)
+	if err != nil || exists != nil {
+		return 0, "", exists, err
+	}
+	if shared, err = s.findEVM(ctx, tx, params); err != nil {
+		return 0, "", nil, err
+	}
+
+	if shared != nil {
+		// reserve first: it locks the counter row, so a processing wallet can not take the
+		// sequence after the check
+		if err := s.reserve(ctx, tx, params, shared.Sequence); err != nil {
+			return 0, "", nil, err
+		}
+
+		used, err := common.IsSequenceUsed(ctx, repo_wallets.IsSequenceUsedParams{
+			OwnerID:    params.OwnerID,
+			Blockchain: params.Blockchain,
+			Sequence:   shared.Sequence,
+		})
+		if err != nil {
+			return 0, "", nil, fmt.Errorf("check sequence %d of %s: %w", shared.Sequence, params.Blockchain.String(), err)
+		}
+		if !used {
+			return shared.Sequence, shared.Address, nil, nil
+		}
+	}
+
+	if accountKey == nil {
+		if err := fetchKey(); err != nil {
+			return 0, "", nil, err
+		}
+	}
+
+	// locks the counter row, see above
+	sequence, err := common.NextSequence(ctx, params.OwnerID, params.Blockchain)
+	if err != nil {
+		return 0, "", nil, fmt.Errorf("get sequence of %s: %w", params.Blockchain.String(), err)
+	}
+	// the counter of this blockchain is already sequence+1, only the others may raise it
+	others := make([]string, 0, len(wconstants.EVMBlockchains()))
+	for _, blockchain := range wconstants.EVMBlockchains() {
+		if blockchain != params.Blockchain {
+			others = append(others, blockchain.String())
+		}
+	}
+	highest, err := common.MaxNextSequence(ctx, params.OwnerID, others)
+	if err != nil {
+		return 0, "", nil, fmt.Errorf("get highest evm sequence: %w", err)
+	}
+	if highest > sequence {
+		sequence = highest
+		if err := s.reserve(ctx, tx, params, sequence); err != nil {
+			return 0, "", nil, err
+		}
+	}
+
+	address, err := s.deriveAddress(params.Blockchain, *accountKey, sequence)
+	return sequence, address, nil, err
+}
+
+func (s *HotWallets) reserve(ctx context.Context, tx pgx.Tx, params CreateHotWalletParams, sequence int32) error {
+	if err := s.store.Wallets().Common(repos.WithTx(tx)).ReserveSequence(ctx, repo_wallets.ReserveSequenceParams{
+		OwnerID:    params.OwnerID,
+		Blockchain: params.Blockchain,
+		Sequence:   sequence,
+	}); err != nil {
+		return fmt.Errorf("reserve sequence of %s: %w", params.Blockchain.String(), err)
+	}
+	return nil
+}
+
+// findEVM returns the active wallet of the external id in any EVM blockchain, nil if none.
+func (s *HotWallets) findEVM(ctx context.Context, tx pgx.Tx, params CreateHotWalletParams) (*models.HotWallet, error) {
+	items, err := s.store.Wallets().Hot(repos.WithTx(tx)).FindEVMByExternalID(ctx,
+		params.ExternalWalletID,
+		wconstants.EVMBlockchains().Strings(),
+		params.OwnerID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("find evm address by external id: %w", err)
+	}
+	if len(items) == 0 {
+		return nil, nil //nolint:nilnil // no wallet is not an error
+	}
+	return items[0], nil
+}
+
+// findActive returns the active wallet of the external id in the blockchain, nil if none.
+func (s *HotWallets) findActive(ctx context.Context, tx pgx.Tx, params CreateHotWalletParams) (*models.HotWallet, error) {
+	isDirty := false
+	found, err := s.store.Wallets().Hot(repos.WithTx(tx)).Find(ctx, FindHotWalletsParams{
+		OwnerID:          &params.OwnerID,
+		Blockchain:       &params.Blockchain,
+		ExternalWalletID: &params.ExternalWalletID,
+		IsDirty:          &isDirty,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("find hot wallets: %w", err)
+	}
+	for _, wallet := range found.Items {
+		if wallet.IsActive {
+			return wallet, nil
+		}
+	}
+	return nil, nil //nolint:nilnil // no wallet is not an error
+}
+
+// deriveAddress derives the address from the owner's account key: no seed in processing.
+func (s *HotWallets) deriveAddress(blockchain wconstants.BlockchainType, key walletsdk.AccountKey, sequence int32) (string, error) {
+	address, err := s.keys.sdk.AddressFromAccount(blockchain, key, uint32(sequence)) //nolint:gosec
+	if err != nil {
+		return "", fmt.Errorf("generate adresses: %w", err)
+	}
+	return address, nil
 }
 
 // Get returns the hot wallet by ownerID, blockchain and address.

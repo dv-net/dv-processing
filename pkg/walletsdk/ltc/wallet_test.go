@@ -134,14 +134,30 @@ func TestInvalidMnemonic(t *testing.T) {
 	}
 }
 
+// TestEmptyPassphrase checks that the passphrase is optional: the addresses are the
+// well-known ones of the standard BIP39 test mnemonic without a passphrase.
 func TestEmptyPassphrase(t *testing.T) {
 	mnemonic := "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 	passphrase := ""
 	sdk := ltc.NewWalletSDK(&chaincfg.MainNetParams)
 
-	_, err := sdk.GenerateAddress(ltc.AddressTypeP2PKH, mnemonic, passphrase, 0)
-	if err == nil {
-		t.Fatal("expected error for empty passphrase, got nil")
+	testCases := []struct {
+		addrType ltc.AddressType
+		address  string
+	}{
+		{ltc.AddressTypeP2PKH, "LUWPbpM43E2p7ZSh8cyTBEkvpHmr3cB8Ez"},
+		{ltc.AddressTypeP2WPKH, "ltc1qjmxnz78nmc8nq77wuxh25n2es7rzm5c2rkk4wh"},
+	}
+
+	for _, tc := range testCases {
+		data, err := sdk.GenerateAddress(tc.addrType, mnemonic, passphrase, 0)
+		if err != nil {
+			t.Errorf("failed to generate address for type %s: %v", tc.addrType, err)
+			continue
+		}
+		if addr := data.Address.EncodeAddress(); addr != tc.address {
+			t.Errorf("address mismatch for type %s: expected %s, got %s", tc.addrType, tc.address, addr)
+		}
 	}
 }
 

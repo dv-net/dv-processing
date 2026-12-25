@@ -23,6 +23,8 @@ type Querier interface {
 	ExecuteNow(ctx context.Context, ownerID uuid.UUID, requestID string) (*models.Transfer, error)
 	ExistsActiveRefundBySource(ctx context.Context, ownerID uuid.UUID, blockchain wconstants.BlockchainType, sourceTxHash pgtype.Text) (bool, error)
 	ExistsByTxHashAndOwnerID(ctx context.Context, txHash pgtype.Text, ownerID uuid.UUID) (bool, error)
+	// a sent TON transfer whose transaction is not known yet: tx_hash is the hash of its message
+	ExistsUndeliveredTON(ctx context.Context, arg ExistsUndeliveredTONParams) (bool, error)
 	FindAllNewTransfers(ctx context.Context) ([]*models.Transfer, error)
 	GetActiveTronTransfersBurn(ctx context.Context) (*GetActiveTronTransfersBurnRow, error)
 	GetActiveTronTransfersResources(ctx context.Context) (*GetActiveTronTransfersResourcesRow, error)

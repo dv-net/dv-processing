@@ -1,6 +1,9 @@
 package walletsdk
 
 import (
+	"crypto/ed25519"
+	"encoding/hex"
+
 	btcchaincfg "github.com/btcsuite/btcd/chaincfg"
 	"github.com/dv-net/dv-processing/pkg/chainparams"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/bch"
@@ -8,6 +11,7 @@ import (
 	"github.com/dv-net/dv-processing/pkg/walletsdk/doge"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/evm"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/ltc"
+	"github.com/dv-net/dv-processing/pkg/walletsdk/ton"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/tron"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/wconstants"
 	bchchaincfg "github.com/gcash/bchd/chaincfg"
@@ -23,6 +27,7 @@ type SDK struct {
 	Doge *doge.WalletSDK
 	Tron *tron.WalletSDK
 	EVM  *evm.WalletSDK
+	TON  *ton.WalletSDK
 }
 
 func New(conf Config) *SDK {
@@ -46,6 +51,11 @@ func New(conf Config) *SDK {
 		dogeChainParams = &chainparams.DogecoinTestNet3Params
 	}
 
+	tonChainParams := &ton.MainNetParams
+	if conf.TON.Network == testNet {
+		tonChainParams = &ton.TestNetParams
+	}
+
 	return &SDK{
 		BTC:  btc.NewWalletSDK(btcChainParams),
 		LTC:  ltc.NewWalletSDK(ltcChainParams),
@@ -53,6 +63,7 @@ func New(conf Config) *SDK {
 		Doge: doge.NewWalletSDK(dogeChainParams),
 		Tron: tron.NewWalletSDK(),
 		EVM:  evm.NewWalletSDK(),
+		TON:  ton.NewWalletSDK(tonChainParams),
 	}
 }
 
@@ -95,6 +106,9 @@ func (s *SDK) AddressWallet(blockchain wconstants.BlockchainType, addressType st
 
 	case wconstants.BlockchainTypeTron:
 		return tron.AddressWallet(mnemonic, passphrase, sequence)
+
+	case wconstants.BlockchainTypeTON:
+		return s.TON.AddressWallet(mnemonic, passphrase, sequence)
 
 	default:
 		return "", ErrBlockchainUndefined
@@ -148,6 +162,9 @@ func (s *SDK) AddressSecret(blockchain wconstants.BlockchainType, address string
 
 	case wconstants.BlockchainTypeTron:
 		return tron.AddressSecret(address, mnemonic, passphrase, sequence)
+
+	case wconstants.BlockchainTypeTON:
+		return s.TON.AddressSecret(address, mnemonic, passphrase, sequence)
 
 	default:
 		return "", ErrBlockchainUndefined
@@ -227,6 +244,9 @@ func (s *SDK) AddressPublic(blockchain wconstants.BlockchainType, address string
 
 	case wconstants.BlockchainTypeTron:
 		return tron.AddressPublic(address, mnemonic, passphrase, sequence)
+
+	case wconstants.BlockchainTypeTON:
+		return s.TON.AddressPublic(address, mnemonic, passphrase, sequence)
 
 	default:
 		return "", ErrBlockchainUndefined
@@ -308,6 +328,20 @@ func (s *SDK) GenerateAddress(blockchain wconstants.BlockchainType, addressType 
 			PrivateKey: addrData.PrivateKeyWIF.String(),
 		}, nil
 
+	case wconstants.BlockchainTypeTON:
+		privateKey, addr, err := s.TON.GenerateKey(mnemonic, passphrase, sequence)
+		if err != nil {
+			return nil, err
+		}
+
+		pub, _ := privateKey.Public().(ed25519.PublicKey)
+
+		return &GenerateAddress{
+			Address:    addr.String(),
+			PublicKey:  hex.EncodeToString(pub),
+			PrivateKey: hex.EncodeToString(privateKey.Seed()),
+		}, nil
+
 	default:
 		return nil, ErrBlockchainUndefined
 	}
@@ -337,6 +371,9 @@ func (s *SDK) ValidateAddress(blockchain wconstants.BlockchainType, address stri
 
 	case wconstants.BlockchainTypeTron:
 		return tron.ValidateAddress(address)
+
+	case wconstants.BlockchainTypeTON:
+		return s.TON.ValidateAddress(address)
 
 	default:
 		return false

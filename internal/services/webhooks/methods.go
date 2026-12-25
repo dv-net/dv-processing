@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/dv-net/dv-processing/internal/constants"
@@ -162,6 +163,14 @@ func (s *Service) EventTransferStatusCreateParams(ctx context.Context, params Ev
 	sysTxs, err := s.store.TransferTransactions().GetByTransfer(ctx, transfer.ID)
 	if err != nil {
 		return BatchCreateParams{}, fmt.Errorf("get transfer transactions: %w", err)
+	}
+
+	// a pending TON transaction has the hash of the message, which is replaced on delivery: the
+	// receiver keeps transactions by hash and would be left with one that is never confirmed
+	if transfer.Blockchain == wconstants.BlockchainTypeTON {
+		sysTxs = slices.DeleteFunc(sysTxs, func(tx *models.TransferTransaction) bool {
+			return tx.Status == models.TransferTransactionsStatusPending
+		})
 	}
 
 	payloadParams := whevents.EventTransferStatusPayload{

@@ -507,6 +507,12 @@ func (s *FSM) sendTRXForBurn(ctx context.Context, wf *workflow.Workflow, _ *work
 		return fmt.Errorf("estimate burn fee: %w", err)
 	}
 
+	// hot wallet has enough energy and bandwidth, there is nothing to burn
+	if !sentTrxAmount.IsPositive() {
+		wf.State.SetNextStage(stageSending).SetNextStep(stepSending)
+		return nil
+	}
+
 	if balance.LessThan(sentTrxAmount) {
 		return fmt.Errorf("not enough trx on processing wallet: %s", sentTrxAmount.String())
 	}

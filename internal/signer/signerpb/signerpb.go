@@ -46,6 +46,10 @@ func Chain(chain walletsdk.AccountChain) (signerv1.Chain, error) {
 
 // BlockchainChain returns the dv-signer chain of a blockchain.
 func BlockchainChain(blockchain wconstants.BlockchainType) (signerv1.Chain, error) {
+	// TON has no account keys, hence no account chain
+	if blockchain == wconstants.BlockchainTypeTON {
+		return signerv1.Chain_CHAIN_TON, nil
+	}
 	chain, err := walletsdk.AccountChainOf(blockchain)
 	if err != nil {
 		return signerv1.Chain_CHAIN_UNSPECIFIED, err
@@ -94,6 +98,10 @@ func AddressTypeString(t signerv1.AddressType) (string, bool) {
 func Derivation(d *signer.Derivation) (*signerv1.Derivation, error) {
 	if d == nil {
 		return nil, nil //nolint:nilnil // no derivation
+	}
+
+	if d.Blockchain == wconstants.BlockchainTypeTON {
+		return &signerv1.Derivation{Chain: signerv1.Chain_CHAIN_TON, Sequence: d.Sequence}, nil
 	}
 
 	chain, err := walletsdk.AccountChainOf(d.Blockchain)

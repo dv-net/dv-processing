@@ -16,9 +16,14 @@ type DogecoinConfig struct {
 	Network string
 }
 
+type TonConfig struct {
+	Network string
+}
+
 type Config struct {
 	Bitcoin     BitcoinConfig
 	Litecoin    LitecoinConfig
 	BitcoinCash BitcoinCashConfig
 	Dogecoin    DogecoinConfig
+	TON         TonConfig
 }

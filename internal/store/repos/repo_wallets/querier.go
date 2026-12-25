@@ -44,6 +44,14 @@ type Querier interface {
 	// Allocates the next free sequence of (owner, blockchain). The counter row stays locked
 	// until the transaction ends, so creations for the same owner and blockchain are serialized.
 	NextSequence(ctx context.Context, ownerID uuid.UUID, blockchain wconstants.BlockchainType) (int32, error)
+	// Serializes hot wallet creation of the owner in all EVM blockchains until the transaction
+	// ends: they share one sequence per external wallet, the counter row covers one blockchain.
+	LockEVMSequences(ctx context.Context, ownerID uuid.UUID) error
+	// Returns the highest counter of the owner in the blockchains: this sequence and the ones
+	// above it are not used in any of them.
+	MaxNextSequence(ctx context.Context, ownerID uuid.UUID, blockchains []string) (int32, error)
+	// Reports whether a wallet, hot or processing, has taken the sequence in the blockchain.
+	IsSequenceUsed(ctx context.Context, arg IsSequenceUsedParams) (bool, error)
 	// Stores a newly attested list; an older version never replaces a newer one.
 	SaveColdList(ctx context.Context, arg SaveColdListParams) error
 	// Records a sequence as used, in the same transaction as the wallet insert. A second wallet

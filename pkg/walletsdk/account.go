@@ -63,6 +63,13 @@ func AccountChainOf(blockchain wconstants.BlockchainType) (AccountChain, error) 
 	return "", fmt.Errorf("%w: %s", ErrNoAccountKey, blockchain)
 }
 
+// HasAccountKey tells whether addresses of the blockchain derive from a public account key.
+// TON has none: its ed25519 derivation is hardened, every address needs the seed.
+func HasAccountKey(blockchain wconstants.BlockchainType) bool {
+	_, err := AccountChainOf(blockchain)
+	return err == nil
+}
+
 // AccountAddressType returns the address type that selects the account key: the BTC/LTC
 // address type (validated), empty for the chains with one address type.
 func AccountAddressType(chain AccountChain, addressType string) (string, error) {

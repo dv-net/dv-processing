@@ -27,6 +27,9 @@ type Blockchain struct {
 	Litecoin    LitecoinBlockchain
 	BitcoinCash BitcoinCashBlockchain `yaml:"bitcoin_cash"`
 	Dogecoin    DogecoinBlockchain    `yaml:"dogecoin"`
+
+	// TON
+	TON TONBlockchain `yaml:"ton"`
 }
 
 // BackfillThreshold returns the scanner jump threshold for the blockchain,
@@ -57,6 +60,9 @@ func (b Blockchain) BackfillThreshold(blockchain wconstants.BlockchainType) int6
 		return b.BitcoinCash.BackfillThresholdBlocks
 	case wconstants.BlockchainTypeDogecoin:
 		return b.Dogecoin.BackfillThresholdBlocks
+
+	case wconstants.BlockchainTypeTON:
+		return b.TON.BackfillThresholdBlocks
 	}
 
 	return 0
@@ -115,5 +121,25 @@ func (b Blockchain) Available() []wconstants.BlockchainType {
 		available = append(available, wconstants.BlockchainTypeDogecoin)
 	}
 
+	// TON
+
+	if b.TON.Enabled {
+		available = append(available, wconstants.BlockchainTypeTON)
+	}
+
 	return available
+}
+
+// WalletBlockchains returns the blockchains owners get processing wallets in: all of them,
+// enabled or not, except TON, which needs dv-signer with "ton" in networks.enabled for
+// every address and is left out until it is enabled.
+func (b Blockchain) WalletBlockchains() wconstants.Blockchains {
+	res := make(wconstants.Blockchains, 0, len(wconstants.AllBlockchains))
+	for _, blockchain := range wconstants.AllBlockchains {
+		if blockchain == wconstants.BlockchainTypeTON && !b.TON.Enabled {
+			continue
+		}
+		res = append(res, blockchain)
+	}
+	return res
 }

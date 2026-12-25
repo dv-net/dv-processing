@@ -120,6 +120,8 @@ func (r *CreateTransferRequest) validate(conf *config.Config) error {
 		wconstants.BlockchainTypeOptimism,
 		wconstants.BlockchainTypeLinea:
 		return r.validateEVM()
+	case wconstants.BlockchainTypeTON:
+		return r.validateTON()
 	default:
 		return nil
 	}

@@ -6,9 +6,16 @@ import (
 
 	"github.com/dv-net/dv-processing/pkg/walletsdk/evm"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/evm/erc20"
+	"github.com/dv-net/dv-processing/pkg/walletsdk/wconstants"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/core/types"
 )
+
+// nativeTransferGasLimit returns the gas limit of a native coin transfer: its estimate,
+// but not less than the base cost of a transfer in the blockchain.
+func nativeTransferGasLimit(blockchain wconstants.BlockchainType, estimate *evm.EstimateTransferResult) uint64 {
+	return max(evm.GasLimitByBlockchain(blockchain), estimate.EstimateGasAmount.BigInt().Uint64())
+}
 
 // newNativeTransferTx builds an unsigned EIP-1559 transfer of the native coin.
 func newNativeTransferTx(

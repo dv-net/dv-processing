@@ -52,6 +52,9 @@ const (
 	WebhookKindTransfer       WebhookKind = "transfer"
 	WebhookKindDeposit        WebhookKind = "deposit"
 	WebhookKindTransferStatus WebhookKind = "transfer_status"
+	// WebhookKindBalanceChange is a change of the native balance of a hot wallet that no deposit
+	// webhook reports: fees, sent and returned amounts. Always a system one.
+	WebhookKindBalanceChange WebhookKind = "balance_change"
 )
 
 // String returns the webhook kind as a string
@@ -62,7 +65,8 @@ func (w WebhookKind) Valid() bool {
 	switch w {
 	case WebhookKindTransfer,
 		WebhookKindDeposit,
-		WebhookKindTransferStatus:
+		WebhookKindTransferStatus,
+		WebhookKindBalanceChange:
 		return true
 	}
 	return false

@@ -366,3 +366,47 @@ func (q *Queries) WipeOwnerSecrets(ctx context.Context, ownerID uuid.UUID) (int6
 	}
 	return result.RowsAffected(), nil
 }
+
+const lockEVMSequences = `-- name: LockEVMSequences :exec
+select pg_advisory_xact_lock(hashtextextended('dv-processing/evm-sequences/' || $1::uuid::text, 0))
+`
+
+// Serializes hot wallet creation of the owner in all EVM blockchains until the transaction
+// ends: they share one sequence per external wallet, the counter row covers one blockchain.
+func (q *Queries) LockEVMSequences(ctx context.Context, ownerID uuid.UUID) error {
+	_, err := q.db.Exec(ctx, lockEVMSequences, ownerID)
+	return err
+}
+
+const maxNextSequence = `-- name: MaxNextSequence :one
+select coalesce(max(next_sequence), 0)::int from owner_sequences
+where owner_id = $1 and blockchain = any($2::text[])
+`
+
+// Returns the highest counter of the owner in the blockchains: this sequence and the ones
+// above it are not used in any of them.
+func (q *Queries) MaxNextSequence(ctx context.Context, ownerID uuid.UUID, blockchains []string) (int32, error) {
+	row := q.db.QueryRow(ctx, maxNextSequence, ownerID, blockchains)
+	var column_1 int32
+	err := row.Scan(&column_1)
+	return column_1, err
+}
+
+const isSequenceUsed = `-- name: IsSequenceUsed :one
+select exists(select 1 from wallet_sequences
+where owner_id = $1 and blockchain = $2 and sequence = $3)
+`
+
+type IsSequenceUsedParams struct {
+	OwnerID    uuid.UUID                 `db:"owner_id" json:"owner_id"`
+	Blockchain wconstants.BlockchainType `db:"blockchain" json:"blockchain"`
+	Sequence   int32                     `db:"sequence" json:"sequence"`
+}
+
+// Reports whether a wallet, hot or processing, has taken the sequence in the blockchain.
+func (q *Queries) IsSequenceUsed(ctx context.Context, arg IsSequenceUsedParams) (bool, error) {
+	row := q.db.QueryRow(ctx, isSequenceUsed, arg.OwnerID, arg.Blockchain, arg.Sequence)
+	var exists bool
+	err := row.Scan(&exists)
+	return exists, err
+}

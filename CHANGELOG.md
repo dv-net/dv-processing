@@ -9,10 +9,16 @@ and this project adheres to [Semantic Versioning]https://semver.org/spec/v2.0.0.
 
 ### Unreleased
 
-**Breaking: processing signs only through dv-signer.** The config needs a `signer` section, without it processing does not start. Before updating: make a dump of the database, install [dv-signer](https://github.com/dv-net/dv-signer), create its vault. After updating: `dv-signer admin join-token --addr <host:port>` on the signer host, `dv-processing signer join -c config.yaml <code>` on this one, restart processing.
-
+- feat: TON (`blockchain.ton`): wallets, deposits and transfers of GRAM and jettons. Needs dv-signer that signs TON, with `ton` in `networks.enabled`, and a TON node: `blockchain.ton.node.address` is the url of its TON HTTP API v2, `https://node-ton.dv.net` by default. A hot wallet without GRAM is topped up from the processing wallet with up to 0.06 GRAM for a jetton transfer, what is not spent returns to the processing wallet. Comments (memo) are not sent: do not withdraw to exchange addresses that require one. Withdrawals with TOTP: GRAM and USDT
+- feat: `balance_change` webhook (TON hot wallets): what a transaction has changed in the GRAM balance besides a deposit and its fee - attached, sent and returned amounts, fees of sending. With the GRAM deposits without their fees it adds up to the balance of the wallet. Needs the TON explorer and the explorer proxy that return `account_fee` and `balance_change`, and dv-merchant that knows the webhook: update them before enabling TON
+- fix: native coin transfers to never-used addresses after the Ethereum Glamsterdam hard fork (EIP-8037 raises their cost from 21000 to 204600 gas): gas top-ups of new hot wallets and withdrawals to new addresses were refused by the 150000 gas cap. The cap is 500000 now, the gas limit is always taken from the estimate of the node, the 1.5x buffer is added only for recipients with code. **Update before the hard fork**
+- fix: the gas top-up of a hot wallet is sent with its own estimate instead of the estimate of the token transfer
 - feat: create transfer accepts a cloud OAuth access token and does not store it on the transfer
 - feat: cloud delegate orders send that access token to the resource manager and are not created when it is missing
+
+### [0.10.0] - 2026-12-18
+**Breaking: processing signs only through dv-signer.** The config needs a `signer` section, without it processing does not start. Before updating: make a dump of the database, install [dv-signer](https://github.com/dv-net/dv-signer), create its vault. After updating: `dv-signer admin join-token --addr <host:port>` on the signer host, `dv-processing signer join -c config.yaml <code>` on this one, restart processing.
+
 - feat!: owner keys, transaction signing and TOTP are in dv-signer; local signing is removed
 - feat: the package refuses to update an installation without dv-signer (from the admin panel, apt or yum) and tells to run the DV installer; the installed version keeps working. The installer, an installation with `signer.addr` or `PROCESSING_SIGNER_ADDR`, a new installation and `DV_PROCESSING_FORCE_UPGRADE=1` are not affected
 - feat: existing owners are moved into dv-signer at start: every wallet address is checked against the keys of dv-signer before an owner is linked; until then requests that need its keys return rpc code `3008`. Nothing is wiped in processing
@@ -26,6 +32,8 @@ and this project adheres to [Semantic Versioning]https://semver.org/spec/v2.0.0.
 - feat: rpc codes `3005`-`3008`, `4002`, `5006`-`5008`, see [rpccode/README.md](rpccode/README.md)
 - fix: removing the last cold wallet of a chain family (all EVM blockchains, or Tron, Bitcoin, ...) failed with `null value in column "addresses" of relation "owner_cold_lists"`: an empty list is stored as an empty array
 - fix: two concurrent wallet creations could get the same sequence, i.e. the same address: sequences are allocated and registered in the database
+- fix: creating an EVM hot wallet failed on every retry with `register sequence ... duplicate key value violates unique constraint "wallet_sequences_pkey"` when another wallet had the same sequence in that blockchain (two wallets created at the same time in different EVM blockchains): a new sequence is now free in all EVM blockchains. A wallet that is already stuck gets a new sequence, its address in that blockchain differs from its other EVM blockchains
+- fix: `burntrx` TRON transfers take the energy of the sender into account (rented, delegated or staked): the processing wallet sends to the hot wallet only the TRX for the missing resources and sends nothing when they are enough
 - fix: bump Go to 1.27.5, go-ethereum to 1.17.10 and golang.org/x/crypto to 0.60.0
 
 ### [0.9.18] - 2026-12-04

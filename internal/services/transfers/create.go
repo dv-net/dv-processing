@@ -70,6 +70,9 @@ type CreateTransferRequest struct {
 // Create transfer
 func (s *Service) Create(ctx context.Context, req CreateTransferRequest) (*models.Transfer, error) {
 	req.normalize()
+	if err := s.normalizeTON(&req); err != nil {
+		return nil, fmt.Errorf("invalid request: %w", err)
+	}
 
 	reqBytes, err := json.Marshal(req)
 	if err != nil {
@@ -287,6 +290,10 @@ func (s *Service) checkTransfer(ctx context.Context, req *CreateTransferRequest)
 		wconstants.BlockchainTypeLinea:
 		if err := s.processEVM(ctx, req); err != nil {
 			return nil, fmt.Errorf("process evm: %w", err)
+		}
+	case wconstants.BlockchainTypeTON:
+		if err := s.processTON(ctx, req); err != nil {
+			return nil, fmt.Errorf("process ton: %w", err)
 		}
 	}
 

@@ -26,7 +26,7 @@ func TestGenerateSegwit(t *testing.T) {
 }
 
 func TestGenerateAddress(t *testing.T) {
-	addr := "qpklt0aa6vj87tqj60q0u5gy34ecqjy7auqkvwl70s"
+	addr := "qqngxd8r33c5g4gv7rhqwg7t64r6dsegyqy3y6xgvk"
 	bchAddr, err := bchutil.DecodeAddress(addr, &chaincfg.MainNetParams)
 	require.NoError(t, err)
 

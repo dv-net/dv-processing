@@ -4,20 +4,20 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/ltcsuite/ltcd/rpcclient"
+	"github.com/dv-net/dv-processing/pkg/walletsdk/noderpc"
 )
 
 type Config struct {
-	RPCConfig *rpcclient.ConnConfig
+	RPCConfig noderpc.Config
 }
 
 type LTC struct {
-	node      *rpcclient.Client
+	node      *noderpc.Client
 	WalletSDK *WalletSDK
 }
 
 func NewLTC(conf Config, walletSDK *WalletSDK) (*LTC, error) {
-	node, err := rpcclient.New(conf.RPCConfig, nil)
+	node, err := noderpc.New(conf.RPCConfig)
 	if err != nil {
 		return nil, fmt.Errorf("init litecoin connection with node: %w", err)
 	}
@@ -31,8 +31,8 @@ func NewLTC(conf Config, walletSDK *WalletSDK) (*LTC, error) {
 // Name returns the service name
 func (t *LTC) Name() string { return "ltc-service" }
 
-// Node returns the grpc client
-func (t *LTC) Node() *rpcclient.Client { return t.node }
+// Node returns the RPC client
+func (t *LTC) Node() *noderpc.Client { return t.node }
 
 // Start
 func (t *LTC) Start(_ context.Context) error {
@@ -41,11 +41,5 @@ func (t *LTC) Start(_ context.Context) error {
 
 // Stop
 func (t *LTC) Stop(_ context.Context) error {
-	if t.node == nil {
-		return nil
-	}
-
-	t.node.Shutdown()
-
 	return nil
 }

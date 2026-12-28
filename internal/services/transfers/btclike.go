@@ -3,6 +3,7 @@ package transfers
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/dv-net/dv-processing/internal/constants"
 	"github.com/dv-net/dv-processing/pkg/utils"
@@ -12,58 +13,101 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-// processLitecoin handle transfer request for btc like blockchains
-func (s *Service) processBTCLike(ctx context.Context, req *CreateTransferRequest) error {
-	var (
-		feeEstimator     btcLikeFeeEstimator
-		configFeePerByte decimal.Decimal
-		network          string
-	)
+// btcLikeFeeTimeout limits the fee estimate while the client waits for the transfer to be created
+var btcLikeFeeTimeout = 10 * time.Second // changed in tests
 
-	switch req.Blockchain {
-	case wconstants.BlockchainTypeBitcoin:
-		if !s.config.Blockchain.Bitcoin.Enabled {
-			return rpccode.GetErrorByCode(rpccode.RPCCodeBlockchainIsDisabled)
-		}
-		feeEstimator = s.blockchains.Bitcoin
-		configFeePerByte = decimal.NewFromInt(s.config.Blockchain.Bitcoin.Attributes.FeePerByte)
-		network = s.config.Blockchain.Bitcoin.Network
-	case wconstants.BlockchainTypeLitecoin:
-		if !s.config.Blockchain.Litecoin.Enabled {
-			return rpccode.GetErrorByCode(rpccode.RPCCodeBlockchainIsDisabled)
-		}
-		feeEstimator = s.blockchains.Litecoin
-		configFeePerByte = decimal.NewFromInt(s.config.Blockchain.Litecoin.Attributes.FeePerByte)
-		network = s.config.Blockchain.Litecoin.Network
-	case wconstants.BlockchainTypeBitcoinCash:
-		if !s.config.Blockchain.BitcoinCash.Enabled {
-			return rpccode.GetErrorByCode(rpccode.RPCCodeBlockchainIsDisabled)
-		}
-		feeEstimator = s.blockchains.BitcoinCash
-		configFeePerByte = decimal.NewFromInt(s.config.Blockchain.BitcoinCash.Attributes.FeePerByte)
-		network = s.config.Blockchain.BitcoinCash.Network
-	case wconstants.BlockchainTypeDogecoin:
-		if !s.config.Blockchain.Dogecoin.Enabled {
-			return rpccode.GetErrorByCode(rpccode.RPCCodeBlockchainIsDisabled)
-		}
-		feeEstimator = s.blockchains.Dogecoin
-		configFeePerByte = decimal.NewFromInt(s.config.Blockchain.Dogecoin.Attributes.FeePerByte)
-		network = s.config.Blockchain.Dogecoin.Network
+func isBTCLike(blockchain wconstants.BlockchainType) bool {
+	switch blockchain {
+	case wconstants.BlockchainTypeBitcoin,
+		wconstants.BlockchainTypeLitecoin,
+		wconstants.BlockchainTypeBitcoinCash,
+		wconstants.BlockchainTypeDogecoin:
+		return true
 	default:
-		return fmt.Errorf("unsupported blockchain: %s", req.Blockchain)
+		return false
+	}
+}
+
+type btcLikeFeeSettings struct {
+	estimator  btcLikeFeeEstimator
+	feePerByte decimal.Decimal
+	network    string
+}
+
+// btcLikeFeeSettings returns an error if the blockchain is disabled
+func (s *Service) btcLikeFeeSettings(blockchain wconstants.BlockchainType) (btcLikeFeeSettings, error) {
+	conf := s.config.Blockchain
+	switch blockchain {
+	case wconstants.BlockchainTypeBitcoin:
+		if !conf.Bitcoin.Enabled {
+			return btcLikeFeeSettings{}, rpccode.GetErrorByCode(rpccode.RPCCodeBlockchainIsDisabled)
+		}
+		return btcLikeFeeSettings{s.blockchains.Bitcoin, decimal.NewFromInt(conf.Bitcoin.Attributes.FeePerByte), conf.Bitcoin.Network}, nil
+	case wconstants.BlockchainTypeLitecoin:
+		if !conf.Litecoin.Enabled {
+			return btcLikeFeeSettings{}, rpccode.GetErrorByCode(rpccode.RPCCodeBlockchainIsDisabled)
+		}
+		return btcLikeFeeSettings{s.blockchains.Litecoin, decimal.NewFromInt(conf.Litecoin.Attributes.FeePerByte), conf.Litecoin.Network}, nil
+	case wconstants.BlockchainTypeBitcoinCash:
+		if !conf.BitcoinCash.Enabled {
+			return btcLikeFeeSettings{}, rpccode.GetErrorByCode(rpccode.RPCCodeBlockchainIsDisabled)
+		}
+		return btcLikeFeeSettings{s.blockchains.BitcoinCash, decimal.NewFromInt(conf.BitcoinCash.Attributes.FeePerByte), conf.BitcoinCash.Network}, nil
+	case wconstants.BlockchainTypeDogecoin:
+		if !conf.Dogecoin.Enabled {
+			return btcLikeFeeSettings{}, rpccode.GetErrorByCode(rpccode.RPCCodeBlockchainIsDisabled)
+		}
+		return btcLikeFeeSettings{s.blockchains.Dogecoin, decimal.NewFromInt(conf.Dogecoin.Attributes.FeePerByte), conf.Dogecoin.Network}, nil
+	default:
+		return btcLikeFeeSettings{}, fmt.Errorf("unsupported blockchain: %s", blockchain)
+	}
+}
+
+// prepareBTCLike checks the fee of transfers from hot wallets. The node may respond slowly or not
+// respond at all, so it is called before the lock of Create to not block transfers of other blockchains.
+func (s *Service) prepareBTCLike(ctx context.Context, req *CreateTransferRequest) error {
+	if !isBTCLike(req.Blockchain) {
+		return nil
 	}
 
+	// all from addresses have the same wallet type, it is checked in checkTransfer
+	wallet, err := s.walletsSvc.CheckWallet(ctx, req.Blockchain, req.FromAddresses[0])
+	if err != nil {
+		return fmt.Errorf("check wallet from for blockchain %s and address %s: %w", req.Blockchain, req.FromAddresses[0], err)
+	}
+	if wallet.OwnerID != req.OwnerID {
+		return fmt.Errorf("invalid wallet owner %s", req.OwnerID)
+	}
+
+	if err := s.checkBTCLikeFee(ctx, req, wallet.WalletType); err != nil {
+		return fmt.Errorf("process %s: %w", req.Blockchain, err)
+	}
+	return nil
+}
+
+func (s *Service) checkBTCLikeFee(ctx context.Context, req *CreateTransferRequest, walletFromType constants.WalletType) error {
+	settings, err := s.btcLikeFeeSettings(req.Blockchain)
+	if err != nil {
+		return err
+	}
+
+	if walletFromType != constants.WalletTypeHot || settings.network == "testnet" ||
+		(!req.FeeMax.Valid && !settings.feePerByte.IsPositive()) {
+		return nil
+	}
+
+	ctx, cancel := context.WithTimeout(ctx, btcLikeFeeTimeout)
+	defer cancel()
+
+	return checkBTCLikeFeePerByte(ctx, req, settings.estimator, settings.feePerByte)
+}
+
+// processBTCLike handle transfer request for btc like blockchains.
+// The fee is already checked in prepareBTCLike.
+func (s *Service) processBTCLike(ctx context.Context, req *CreateTransferRequest) error {
 	// change of a transfer with amount is sent back to the single from address
 	if !req.WholeAmount && len(req.FromAddresses) != 1 {
 		return fmt.Errorf("only one from address is supported for transfer with amount")
-	}
-
-	// check fee
-	if req.walletFromType == constants.WalletTypeHot && network != "testnet" &&
-		(req.FeeMax.Valid || configFeePerByte.IsPositive()) {
-		if err := checkBTCLikeFeePerByte(req, feeEstimator, configFeePerByte); err != nil {
-			return err
-		}
 	}
 
 	eg, egCtx := errgroup.WithContext(ctx)
@@ -120,16 +164,16 @@ func (s *Service) processBTCLike(ctx context.Context, req *CreateTransferRequest
 }
 
 type btcLikeFeeEstimator interface {
-	EstimateFeePerByte() (decimal.Decimal, error)
+	EstimateFeePerByte(ctx context.Context) (decimal.Decimal, error)
 }
 
 // checkBTCLikeFeePerByte checks that the fee per byte for the transfer does not exceed
 // the max fee from the request or the configured fee per byte.
 // It mirrors the fee per byte selection of the btc like transfer FSMs.
-func checkBTCLikeFeePerByte(req *CreateTransferRequest, feeEstimator btcLikeFeeEstimator, configFeePerByte decimal.Decimal) error {
+func checkBTCLikeFeePerByte(ctx context.Context, req *CreateTransferRequest, feeEstimator btcLikeFeeEstimator, configFeePerByte decimal.Decimal) error {
 	feePerByte := req.Fee.Decimal
 	if !req.Fee.Valid || !feePerByte.IsPositive() {
-		estimated, err := feeEstimator.EstimateFeePerByte()
+		estimated, err := feeEstimator.EstimateFeePerByte(ctx)
 		if err != nil {
 			return fmt.Errorf("estimate fee per byte: %w", err)
 		}

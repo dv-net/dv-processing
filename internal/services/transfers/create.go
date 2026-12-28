@@ -98,6 +98,10 @@ func (s *Service) Create(ctx context.Context, req CreateTransferRequest) (*model
 		return nil, fmt.Errorf("prepare %s transfer: %w", req.Purpose, err)
 	}
 
+	if err := s.prepareBTCLike(ctx, &req); err != nil {
+		return nil, err
+	}
+
 	s.locker.L.Lock()
 	for s.isLocked.Load() {
 		s.locker.Wait()

@@ -4,20 +4,20 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/btcsuite/btcd/rpcclient"
+	"github.com/dv-net/dv-processing/pkg/walletsdk/noderpc"
 )
 
 type Config struct {
-	RPCConfig *rpcclient.ConnConfig
+	RPCConfig noderpc.Config
 }
 
 type BTC struct {
-	node      *rpcclient.Client
+	node      *noderpc.Client
 	WalletSDK *WalletSDK
 }
 
 func NewBTC(conf Config, walletSDK *WalletSDK) (*BTC, error) {
-	node, err := rpcclient.New(conf.RPCConfig, nil)
+	node, err := noderpc.New(conf.RPCConfig)
 	if err != nil {
 		return nil, fmt.Errorf("init btc connection with node: %w", err)
 	}
@@ -31,8 +31,8 @@ func NewBTC(conf Config, walletSDK *WalletSDK) (*BTC, error) {
 // Name returns the service name
 func (t *BTC) Name() string { return "btc-service" }
 
-// Node returns the grpc client
-func (t *BTC) Node() *rpcclient.Client { return t.node }
+// Node returns the RPC client
+func (t *BTC) Node() *noderpc.Client { return t.node }
 
 // Start
 func (t *BTC) Start(_ context.Context) error {
@@ -41,11 +41,5 @@ func (t *BTC) Start(_ context.Context) error {
 
 // Stop
 func (t *BTC) Stop(_ context.Context) error {
-	if t.node == nil {
-		return nil
-	}
-
-	t.node.Shutdown()
-
 	return nil
 }

@@ -1,6 +1,7 @@
 package fsmbch
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -8,8 +9,6 @@ import (
 	"time"
 
 	"github.com/dv-net/dv-processing/internal/signer"
-
-	"github.com/gcash/bchd/btcjson"
 
 	"github.com/dv-net/dv-processing/internal/config"
 	"github.com/dv-net/dv-processing/internal/constants"
@@ -19,6 +18,7 @@ import (
 	"github.com/dv-net/dv-processing/internal/store"
 	"github.com/dv-net/dv-processing/internal/workflow"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/bch"
+	"github.com/dv-net/dv-processing/pkg/walletsdk/noderpc"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/wconstants"
 	"github.com/dv-net/mx/logger"
 	"github.com/riverqueue/river"
@@ -196,7 +196,7 @@ func (s *FSM) sendTransfer(ctx context.Context, _ *workflow.Workflow, _ *workflo
 		return fmt.Errorf("required one to address")
 	}
 
-	feePerByte, err := s.getFeePerByte()
+	feePerByte, err := s.getFeePerByte(ctx)
 	if err != nil {
 		return err
 	}
@@ -315,6 +315,11 @@ func (s *FSM) sendTransfer(ctx context.Context, _ *workflow.Workflow, _ *workflo
 		return fmt.Errorf("set state data: %w", err)
 	}
 
+	var rawTx bytes.Buffer
+	if err := signedTx.Serialize(&rawTx); err != nil {
+		return fmt.Errorf("serialize transaction: %w", err)
+	}
+
 	// broadcast_at is set before the broadcast: a failed refund which may be in the network
 	// keeps the refunded deposit locked, so it cannot be refunded twice
 	if err := s.bs.Transfers().SetBroadcastAt(ctx, s.transfer.ID); err != nil {
@@ -322,9 +327,11 @@ func (s *FSM) sendTransfer(ctx context.Context, _ *workflow.Workflow, _ *workflo
 	}
 
 	// send transaction
-	if _, err := s.bch.Node().SendRawTransaction(signedTx, false); err != nil {
-		err = fmt.Errorf("failed to send transaction [%s]: %w", signedTx.TxHash().String(), err)
-		return s.handleSendError(ctx, err)
+	sendCtx, cancel := context.WithTimeout(ctx, time.Minute*5)
+	defer cancel()
+
+	if err := s.bch.Node().SendRawTransaction(sendCtx, rawTx.Bytes()); err != nil {
+		return s.handleSendError(ctx, fmt.Errorf("failed to send transaction [%s]: %w", signedTx.TxHash().String(), err))
 	}
 
 	return nil
@@ -407,13 +414,13 @@ func (s *FSM) Run(ctx context.Context) error {
 // it is not in the network and the transfer can be failed safely. On any other error
 // (timeout, connection) the transaction may be in the network and broadcast_at is kept.
 func (s *FSM) handleSendError(ctx context.Context, sendErr error) error {
-	var rpcErr *btcjson.RPCError
+	var rpcErr *noderpc.RPCError
 	if !errors.As(sendErr, &rpcErr) {
 		return sendErr
 	}
 
 	// the node already has the transaction
-	if rpcErr.Code == btcjson.ErrRPCTxAlreadyInChain || strings.Contains(strings.ToLower(rpcErr.Message), "already in") {
+	if rpcErr.Code == noderpc.ErrCodeTxAlreadyInChain || strings.Contains(strings.ToLower(rpcErr.Message), "already in") {
 		return nil
 	}
 

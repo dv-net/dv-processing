@@ -4,9 +4,9 @@ package config
 import (
 	"fmt"
 
-	"github.com/btcsuite/btcd/rpcclient"
 	"github.com/dv-net/dv-processing/internal/constants"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/btc"
+	"github.com/dv-net/dv-processing/pkg/walletsdk/noderpc"
 )
 
 type BitcoinBlockchain struct {
@@ -57,16 +57,15 @@ func (s BitcoinBlockchain) ConvertToSDKConfig(identity constants.ProcessingIdent
 	user, pass := btcLikeRPCAuth(s.Node.Login, s.Node.Secret)
 
 	return btc.Config{
-		RPCConfig: &rpcclient.ConnConfig{
-			ExtraHeaders: map[string]string{
+		RPCConfig: noderpc.Config{
+			Headers: map[string]string{
 				constants.ProcessingIDParamName.String():      identity.ID,
 				constants.ProcessingVersionParamName.String(): identity.Version,
 			},
-			Host:         s.Node.Address,
-			HTTPPostMode: true,
-			DisableTLS:   !s.Node.UseTLS,
-			User:         user,
-			Pass:         pass,
+			Host:       s.Node.Address,
+			DisableTLS: !s.Node.UseTLS,
+			User:       user,
+			Pass:       pass,
 		},
 	}
 }

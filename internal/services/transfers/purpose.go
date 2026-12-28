@@ -320,6 +320,10 @@ func (s *Service) CheckRefund(ctx context.Context, req CreateTransferRequest) (*
 		return nil, fmt.Errorf("prepare refund: %w", err)
 	}
 
+	if err := s.prepareBTCLike(ctx, &req); err != nil {
+		return nil, err
+	}
+
 	if _, err := s.checkTransfer(ctx, &req); err != nil {
 		return nil, err
 	}

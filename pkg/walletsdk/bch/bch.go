@@ -4,20 +4,20 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/gcash/bchd/rpcclient"
+	"github.com/dv-net/dv-processing/pkg/walletsdk/noderpc"
 )
 
 type Config struct {
-	RPCConfig *rpcclient.ConnConfig
+	RPCConfig noderpc.Config
 }
 
 type BCH struct {
-	node      *rpcclient.Client
+	node      *noderpc.Client
 	WalletSDK *WalletSDK
 }
 
 func NewBCH(conf Config, walletSDK *WalletSDK) (*BCH, error) {
-	node, err := rpcclient.New(conf.RPCConfig, nil)
+	node, err := noderpc.New(conf.RPCConfig)
 	if err != nil {
 		return nil, fmt.Errorf("init bch connection with node: %w", err)
 	}
@@ -31,8 +31,8 @@ func NewBCH(conf Config, walletSDK *WalletSDK) (*BCH, error) {
 // Name returns the service name
 func (t *BCH) Name() string { return "bch-service" }
 
-// Node returns the grpc client
-func (t *BCH) Node() *rpcclient.Client { return t.node }
+// Node returns the RPC client
+func (t *BCH) Node() *noderpc.Client { return t.node }
 
 // Start
 func (t *BCH) Start(_ context.Context) error {
@@ -41,11 +41,5 @@ func (t *BCH) Start(_ context.Context) error {
 
 // Stop
 func (t *BCH) Stop(_ context.Context) error {
-	if t.node == nil {
-		return nil
-	}
-
-	t.node.Shutdown()
-
 	return nil
 }

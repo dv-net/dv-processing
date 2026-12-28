@@ -328,7 +328,7 @@ func (s *FSM) addOutputsAndFee(
 //
 // The fee per byte must not exceed the max fee from the request or,
 // for transfers from hot wallets, the configured fee per byte.
-func (s *FSM) getFeePerByte() (decimal.Decimal, error) {
+func (s *FSM) getFeePerByte(ctx context.Context) (decimal.Decimal, error) {
 	var feePerByte decimal.Decimal
 	switch {
 	case s.transfer.Fee.Valid && s.transfer.Fee.Decimal.IsPositive():
@@ -336,7 +336,7 @@ func (s *FSM) getFeePerByte() (decimal.Decimal, error) {
 	case s.config.Blockchain.BitcoinCash.Network == "testnet":
 		feePerByte = decimal.NewFromInt(5)
 	default:
-		estimated, err := s.bch.EstimateFeePerByte()
+		estimated, err := s.bch.EstimateFeePerByte(ctx)
 		if err != nil {
 			return decimal.Zero, fmt.Errorf("estimate fee per byte: %w", err)
 		}
@@ -352,7 +352,7 @@ func (s *FSM) getFeePerByte() (decimal.Decimal, error) {
 	}
 
 	// The node estimate can be below the node minimum relay fee, and the transaction would be rejected.
-	minFeePerByte, err := s.bch.MinRelayFeePerByte()
+	minFeePerByte, err := s.bch.MinRelayFeePerByte(ctx)
 	if err != nil {
 		return decimal.Zero, fmt.Errorf("get min relay fee per byte: %w", err)
 	}
@@ -378,19 +378,24 @@ func (s *FSM) getFeePerByte() (decimal.Decimal, error) {
 
 // fetchPrevTx returns a previous transaction from the node: dv-signer needs it for P2PKH
 // inputs. The node must keep a transaction index (txindex=1) to find confirmed transactions.
-func (s *FSM) fetchPrevTx(_ context.Context, txid string) ([]byte, error) {
+func (s *FSM) fetchPrevTx(ctx context.Context, txid string) ([]byte, error) {
 	hash, err := chainhash.NewHashFromStr(txid)
 	if err != nil {
 		return nil, fmt.Errorf("parse txid %s: %w", txid, err)
 	}
 
-	tx, err := s.bch.Node().GetRawTransaction(hash)
+	raw, err := s.bch.Node().GetRawTransaction(ctx, hash.String())
 	if err != nil {
 		return nil, fmt.Errorf("get raw transaction %s (does the node keep txindex?): %w", txid, err)
 	}
 
+	var tx wire.MsgTx
+	if err := tx.Deserialize(bytes.NewReader(raw)); err != nil {
+		return nil, fmt.Errorf("parse transaction %s: %w", txid, err)
+	}
+
 	var buf bytes.Buffer
-	if err := tx.MsgTx().Serialize(&buf); err != nil {
+	if err := tx.Serialize(&buf); err != nil {
 		return nil, fmt.Errorf("serialize transaction %s: %w", txid, err)
 	}
 

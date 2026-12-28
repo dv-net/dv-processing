@@ -5,7 +5,7 @@ import (
 
 	"github.com/dv-net/dv-processing/internal/constants"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/bch"
-	"github.com/gcash/bchd/rpcclient"
+	"github.com/dv-net/dv-processing/pkg/walletsdk/noderpc"
 )
 
 type BitcoinCashBlockchain struct {
@@ -51,12 +51,11 @@ func (s BitcoinCashBlockchain) ConvertToSDKConfig(_ constants.ProcessingIdentity
 	user, pass := btcLikeRPCAuth(s.Node.Login, s.Node.Secret)
 
 	return bch.Config{
-		RPCConfig: &rpcclient.ConnConfig{
-			Host:         s.Node.Address,
-			HTTPPostMode: true,
-			DisableTLS:   !s.Node.UseTLS,
-			User:         user,
-			Pass:         pass,
+		RPCConfig: noderpc.Config{
+			Host:       s.Node.Address,
+			DisableTLS: !s.Node.UseTLS,
+			User:       user,
+			Pass:       pass,
 		},
 	}
 }

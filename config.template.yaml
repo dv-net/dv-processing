@@ -141,7 +141,7 @@ blockchain:
     network: mainnet
     backfill_threshold_blocks: 2880
     attributes:
-      fee_per_byte: 50000
+      fee_per_byte: 70000
       min_utxo_amount: 0
     node:
       address: node-doge.dv.net:443

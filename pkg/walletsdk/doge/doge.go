@@ -4,20 +4,20 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/ltcsuite/ltcd/rpcclient"
+	"github.com/dv-net/dv-processing/pkg/walletsdk/noderpc"
 )
 
 type Config struct {
-	RPCConfig *rpcclient.ConnConfig
+	RPCConfig noderpc.Config
 }
 
 type Doge struct {
-	node      *rpcclient.Client
+	node      *noderpc.Client
 	WalletSDK *WalletSDK
 }
 
 func NewDoge(conf Config, walletSDK *WalletSDK) (*Doge, error) {
-	node, err := rpcclient.New(conf.RPCConfig, nil)
+	node, err := noderpc.New(conf.RPCConfig)
 	if err != nil {
 		return nil, fmt.Errorf("init Dogecoin connection with node: %w", err)
 	}
@@ -32,7 +32,7 @@ func NewDoge(conf Config, walletSDK *WalletSDK) (*Doge, error) {
 func (d *Doge) Name() string { return "doge-service" }
 
 // Node returns the RPC client
-func (d *Doge) Node() *rpcclient.Client { return d.node }
+func (d *Doge) Node() *noderpc.Client { return d.node }
 
 // Start
 func (d *Doge) Start(_ context.Context) error {
@@ -41,10 +41,5 @@ func (d *Doge) Start(_ context.Context) error {
 
 // Stop
 func (d *Doge) Stop(_ context.Context) error {
-	if d.node == nil {
-		return nil
-	}
-
-	d.node.Shutdown()
 	return nil
 }

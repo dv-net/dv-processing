@@ -3,9 +3,8 @@ package config
 import "fmt"
 
 // btcLikeNoAuthPass is sent as the RPC password when the node is configured
-// without credentials. btcd/ltcd/bchd rpcclients fall back to cookie auth when
-// Pass is empty and fail every request because CookiePath is not set, so a
-// non-empty placeholder is required to talk to a node that does not check auth.
+// without credentials: Traefik in front of our nodes replaces it with the real one,
+// nodes that do not check auth ignore it.
 const btcLikeNoAuthPass = "none"
 
 // validateBTCLikeNodeAuth allows the node to be used without credentials,
@@ -17,7 +16,7 @@ func validateBTCLikeNodeAuth(chain, login, secret string) error {
 	return nil
 }
 
-// btcLikeRPCAuth returns the user/pass pair for a btc-like rpcclient.ConnConfig.
+// btcLikeRPCAuth returns the user/pass pair of a btc-like node.
 func btcLikeRPCAuth(login, secret string) (string, string) {
 	if secret == "" {
 		return login, btcLikeNoAuthPass

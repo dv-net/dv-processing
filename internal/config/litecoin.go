@@ -6,7 +6,7 @@ import (
 
 	"github.com/dv-net/dv-processing/internal/constants"
 	"github.com/dv-net/dv-processing/pkg/walletsdk/ltc"
-	"github.com/ltcsuite/ltcd/rpcclient"
+	"github.com/dv-net/dv-processing/pkg/walletsdk/noderpc"
 )
 
 type LitecoinBlockchain struct {
@@ -52,16 +52,15 @@ func (s LitecoinBlockchain) ConvertToSDKConfig(identity constants.ProcessingIden
 	user, pass := btcLikeRPCAuth(s.Node.Login, s.Node.Secret)
 
 	return ltc.Config{
-		RPCConfig: &rpcclient.ConnConfig{
-			ExtraHeaders: map[string]string{
+		RPCConfig: noderpc.Config{
+			Headers: map[string]string{
 				constants.ProcessingIDParamName.String():      identity.ID,
 				constants.ProcessingVersionParamName.String(): identity.Version,
 			},
-			Host:         s.Node.Address,
-			HTTPPostMode: true,
-			DisableTLS:   !s.Node.UseTLS,
-			User:         user,
-			Pass:         pass,
+			Host:       s.Node.Address,
+			DisableTLS: !s.Node.UseTLS,
+			User:       user,
+			Pass:       pass,
 		},
 	}
 }

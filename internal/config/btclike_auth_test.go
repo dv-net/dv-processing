@@ -28,12 +28,16 @@ func TestBTCLikeRPCAuth(t *testing.T) {
 	require.Equal(t, "secret", pass)
 }
 
-// Without credentials the rpcclient must still send requests instead of
-// failing on cookie auth lookup.
+// Without credentials the client must still send the placeholder password.
 func TestBTCLikeNodeWithoutCredentials(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, pass, ok := r.BasicAuth()
+		if !ok || pass != btcLikeNoAuthPass {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"result":42,"error":null,"id":1}`))
+		_, _ = w.Write([]byte(`{"result":{"feerate":0.00001},"error":null,"id":1}`))
 	}))
 	defer srv.Close()
 
@@ -47,7 +51,7 @@ func TestBTCLikeNodeWithoutCredentials(t *testing.T) {
 	cl, err := btc.NewBTC(sdkConf, nil)
 	require.NoError(t, err)
 
-	count, err := cl.Node().GetBlockCount()
+	fee, err := cl.EstimateFeePerByte(t.Context())
 	require.NoError(t, err)
-	require.EqualValues(t, 42, count)
+	require.Equal(t, "1", fee.String())
 }

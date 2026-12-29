@@ -1524,6 +1524,10 @@
         "activation_required": {
           "type": "boolean",
           "title": "TRON: the hot wallet is not activated, it must receive TRX before the refund"
+        },
+        "totp_required": {
+          "type": "boolean",
+          "title": "The refund is created only with the owner's TOTP: the destination is not the sender of\nthe deposit or the transfers.refund_without_totp setting is off"
         }
       }
     },

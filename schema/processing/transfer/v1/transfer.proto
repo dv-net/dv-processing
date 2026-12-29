@@ -224,6 +224,9 @@ message CheckRefundResponse {
   optional string fee_shortage = 5;
   // TRON: the hot wallet is not activated, it must receive TRX before the refund
   bool activation_required = 6;
+  // The refund is created only with the owner's TOTP: the destination is not the sender of
+  // the deposit or the transfers.refund_without_totp setting is off
+  bool totp_required = 7;
 }
 
 /*

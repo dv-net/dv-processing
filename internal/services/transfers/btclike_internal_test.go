@@ -236,11 +236,24 @@ func TestPrepareRefundWithoutTOTP(t *testing.T) {
 			req.dryRun = true
 			require.NoError(t, s.prepareRefund(ctx, req))
 			require.True(t, req.refundToSender)
+			require.True(t, req.refundTOTPRequired)
 
 			if tt.blockchain.IsBitcoinLike() {
 				return // needs the unspent outputs of the explorer
 			}
 			s.config.Transfers.RefundWithoutTOTP = true
+			req = request()
+			req.dryRun = true
+			require.NoError(t, s.prepareRefund(ctx, req))
+			require.False(t, req.refundTOTPRequired)
+
+			// to another address TOTP is always required
+			req = request()
+			req.dryRun, req.ToAddresses = true, []string{"other"}
+			require.NoError(t, s.prepareRefund(ctx, req))
+			require.False(t, req.refundToSender)
+			require.True(t, req.refundTOTPRequired)
+
 			req = request()
 			require.NoError(t, s.prepareRefund(ctx, req))
 			require.NotNil(t, req.executeAfter)

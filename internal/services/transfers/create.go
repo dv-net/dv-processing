@@ -50,6 +50,8 @@ type CreateTransferRequest struct {
 	refundActivationRequired bool
 	// refundToSender is set when the refund destination is the sender of the deposit
 	refundToSender bool
+	// refundTOTPRequired is set by the check of a refund that is created only with TOTP
+	refundTOTPRequired bool
 	// refundEstimatedFee is the network fee paid by the hot wallet for the refund, in the native coin
 	refundEstimatedFee *decimal.Decimal
 	// dryRun runs all checks of the transfer without creating it and without TOTP checks

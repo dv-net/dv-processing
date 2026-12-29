@@ -251,6 +251,7 @@ func (s *transfersServer) CheckRefund(
 		FeeFromAmount:      result.FeeFromAmount,
 		ToSender:           result.ToSender,
 		ActivationRequired: result.ActivationRequired,
+		TotpRequired:       result.TOTPRequired,
 	}
 
 	if result.EstimatedFee != nil {

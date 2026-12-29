@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning]https://semver.org/spec/v2.0.0.
 
 ### Unreleased
 
+### [0.10.1] - 2026-12-29
 - feat!: `transfers.refund_without_totp` (`PROCESSING_TRANSFERS_REFUND_WITHOUT_TOTP`, default `false`): refunds need TOTP in all networks, a refund without it is refused at once with rpc code `5000`. With `true` refunds to the deposit sender are sent after `transfers.refund_cooldown` as before, `policy.external.refund_without_totp` of dv-signer must be `true` too. **Before updating**: finish or confirm with TOTP the scheduled refunds, a new dv-signer refuses them
 - feat: `CheckRefund` returns `totp_required`: the refund is created only with TOTP
 - feat: TON (`blockchain.ton`): wallets, deposits and transfers of GRAM and jettons. Needs dv-signer that signs TON, with `ton` in `networks.enabled`, and a TON node: `blockchain.ton.node.address` is the url of its TON HTTP API v2, `https://node-ton.dv.net` by default. A hot wallet without GRAM is topped up from the processing wallet with up to 0.06 GRAM for a jetton transfer, what is not spent returns to the processing wallet. Comments (memo) are not sent: do not withdraw to exchange addresses that require one. Withdrawals with TOTP: GRAM and USDT

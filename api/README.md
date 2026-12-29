@@ -992,6 +992,7 @@ Service which provides system information
 | fee_balance | [string](#string) | optional | Native coin balance of the hot wallet that pays the fee (refunds of tokens only) |
 | fee_shortage | [string](#string) | optional | Native coin to add to the hot wallet to pay the fee, &#34;0&#34; when the fee is covered (tokens only) |
 | activation_required | [bool](#bool) |  | TRON: the hot wallet is not activated, it must receive TRX before the refund |
+| totp_required | [bool](#bool) |  | The refund is created only with the owner&#39;s TOTP: the destination is not the sender of the deposit or the transfers.refund_without_totp setting is off |
 
 
 

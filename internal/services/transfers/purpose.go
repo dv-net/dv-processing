@@ -74,11 +74,6 @@ func (s *Service) prepareRefund(ctx context.Context, req *CreateTransferRequest)
 
 	req.refundToSender = isRefundSender(req.Blockchain, senders, req.ToAddresses[0])
 
-	// the check of a refund does not confirm it: TOTP and the destination rule are applied on creation
-	if req.dryRun {
-		return nil
-	}
-
 	now := time.Now()
 
 	if req.TOTP != "" {
@@ -89,6 +84,25 @@ func (s *Service) prepareRefund(ctx context.Context, req *CreateTransferRequest)
 		return nil
 	}
 
+	err = s.checkRefundWithoutTOTP(ctx, req, senders)
+
+	// the check of a refund reports that TOTP is required instead of the error
+	if req.dryRun && errors.Is(err, rpccode.GetErrorByCode(rpccode.RPCCodeTwoFactorRequired)) {
+		req.refundTOTPRequired = true
+		return nil
+	}
+
+	if err != nil {
+		return err
+	}
+
+	req.executeAfter = new(now.Add(s.config.Transfers.RefundCooldown))
+
+	return nil
+}
+
+// checkRefundWithoutTOTP returns the RPCCodeTwoFactorRequired error if the refund needs the owner's TOTP
+func (s *Service) checkRefundWithoutTOTP(ctx context.Context, req *CreateTransferRequest, senders []string) error {
 	if !s.config.Transfers.RefundWithoutTOTP {
 		return fmt.Errorf("refunds without TOTP are disabled (transfers.refund_without_totp): %w",
 			rpccode.GetErrorByCode(rpccode.RPCCodeTwoFactorRequired))
@@ -102,13 +116,7 @@ func (s *Service) prepareRefund(ctx context.Context, req *CreateTransferRequest)
 		)
 	}
 
-	if err := s.checkSignerRefund(ctx, req, senders); err != nil {
-		return err
-	}
-
-	req.executeAfter = new(now.Add(s.config.Transfers.RefundCooldown))
-
-	return nil
+	return s.checkSignerRefund(ctx, req, senders)
 }
 
 // isRefundSender checks if the address is one of the deposit senders.
@@ -293,10 +301,13 @@ type CheckRefundResult struct {
 	FeeShortage *decimal.Decimal
 	// ActivationRequired - the tron hot wallet is not activated, the fee is not estimated
 	ActivationRequired bool
+	// TOTPRequired - the refund is created only with the owner's TOTP
+	TOTPRequired bool
 }
 
 // CheckRefund runs all checks of a refund without creating it: the deposit, the destination
-// and that the hot wallet pays the network fee by itself. TOTP is not checked.
+// and that the hot wallet pays the network fee by itself. TOTP is not checked, the result reports
+// if it is required.
 // A token refund whose fee is not covered by the hot wallet is not an error: the result reports
 // the fee shortage or the required activation, the creation of such refund fails.
 func (s *Service) CheckRefund(ctx context.Context, req CreateTransferRequest) (*CheckRefundResult, error) {
@@ -341,6 +352,7 @@ func (s *Service) CheckRefund(ctx context.Context, req CreateTransferRequest) (*
 		FeeBalance:         req.refundFeeBalance,
 		FeeShortage:        req.refundFeeShortage,
 		ActivationRequired: req.refundActivationRequired,
+		TOTPRequired:       req.refundTOTPRequired,
 	}, nil
 }
 

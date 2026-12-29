@@ -1218,8 +1218,11 @@ type CheckRefundResponse struct {
 	FeeShortage *string `protobuf:"bytes,5,opt,name=fee_shortage,json=feeShortage,proto3,oneof" json:"fee_shortage,omitempty"`
 	// TRON: the hot wallet is not activated, it must receive TRX before the refund
 	ActivationRequired bool `protobuf:"varint,6,opt,name=activation_required,json=activationRequired,proto3" json:"activation_required,omitempty"`
-	unknownFields      protoimpl.UnknownFields
-	sizeCache          protoimpl.SizeCache
+	// The refund is created only with the owner's TOTP: the destination is not the sender of
+	// the deposit or the transfers.refund_without_totp setting is off
+	TotpRequired  bool `protobuf:"varint,7,opt,name=totp_required,json=totpRequired,proto3" json:"totp_required,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CheckRefundResponse) Reset() {
@@ -1290,6 +1293,13 @@ func (x *CheckRefundResponse) GetFeeShortage() string {
 func (x *CheckRefundResponse) GetActivationRequired() bool {
 	if x != nil {
 		return x.ActivationRequired
+	}
+	return false
+}
+
+func (x *CheckRefundResponse) GetTotpRequired() bool {
+	if x != nil {
+		return x.TotpRequired
 	}
 	return false
 }
@@ -1501,7 +1511,7 @@ const file_processing_transfer_v1_transfer_proto_rawDesc = "" +
 	"to_address\x18\x04 \x01(\tR\ttoAddress\x12)\n" +
 	"\x10asset_identifier\x18\x05 \x01(\tR\x0fassetIdentifier\x12\x16\n" +
 	"\x06amount\x18\x06 \x01(\tR\x06amount\x12$\n" +
-	"\x0esource_tx_hash\x18\a \x01(\tR\fsourceTxHash\"\xb6\x02\n" +
+	"\x0esource_tx_hash\x18\a \x01(\tR\fsourceTxHash\"\xdb\x02\n" +
 	"\x13CheckRefundResponse\x12(\n" +
 	"\restimated_fee\x18\x01 \x01(\tH\x00R\festimatedFee\x88\x01\x01\x12&\n" +
 	"\x0ffee_from_amount\x18\x02 \x01(\bR\rfeeFromAmount\x12\x1b\n" +
@@ -1509,7 +1519,8 @@ const file_processing_transfer_v1_transfer_proto_rawDesc = "" +
 	"\vfee_balance\x18\x04 \x01(\tH\x01R\n" +
 	"feeBalance\x88\x01\x01\x12&\n" +
 	"\ffee_shortage\x18\x05 \x01(\tH\x02R\vfeeShortage\x88\x01\x01\x12/\n" +
-	"\x13activation_required\x18\x06 \x01(\bR\x12activationRequiredB\x10\n" +
+	"\x13activation_required\x18\x06 \x01(\bR\x12activationRequired\x12#\n" +
+	"\rtotp_required\x18\a \x01(\bR\ftotpRequiredB\x10\n" +
 	"\x0e_estimated_feeB\x0e\n" +
 	"\f_fee_balanceB\x0f\n" +
 	"\r_fee_shortage\"6\n" +

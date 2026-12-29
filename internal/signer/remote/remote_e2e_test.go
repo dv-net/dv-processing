@@ -45,7 +45,7 @@ import (
 )
 
 // The end-to-end test runs against a real dv-signer (mainnet networks, evm_chain_ids
-// 1 and 56, vault unlocked) when DV_SIGNER_E2E_ADDR is set:
+// 1 and 56, refund_without_totp: true, vault unlocked) when DV_SIGNER_E2E_ADDR is set:
 //
 //	DV_SIGNER_E2E_ADDR=127.0.0.1:19443 DV_SIGNER_E2E_CERT=processing.pem \
 //	DV_SIGNER_E2E_KEY=processing.key DV_SIGNER_E2E_PIN=<sha256 spki hex> \

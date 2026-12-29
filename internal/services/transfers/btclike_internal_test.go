@@ -184,3 +184,67 @@ func TestCheckRefundBTCLikeFee(t *testing.T) {
 	})
 	require.ErrorIs(t, err, rpccode.GetErrorByCode(rpccode.RPCCodeMaxFeeExceeded))
 }
+
+// Without the refund_without_totp setting a refund needs TOTP in every network.
+func TestPrepareRefundWithoutTOTP(t *testing.T) {
+	const cooldown = 6 * time.Hour
+	sourceHash := strings.Repeat("a", 64)
+
+	for _, tt := range []struct {
+		blockchain  wconstants.BlockchainType
+		hot, sender string
+	}{
+		{wconstants.BlockchainTypeBitcoin, "1A1zP1eP5QGefi2DMPTfTL5SLmv7DivfNa", "3J98t1WpEZ73CNmQviecrnyiWrnqRhWNLy"},
+		{wconstants.BlockchainTypeEthereum, "0x1111111111111111111111111111111111111111", "0x2222222222222222222222222222222222222222"},
+		{wconstants.BlockchainTypeTron, "TJRabPrwbZy45sbavfcjinPJC18kjpRTv8", "TLyqzVGLV1srkB7dToTAEqgDSfPtXRJZYH"},
+		{wconstants.BlockchainTypeTON, "hot", "sender"},
+	} {
+		t.Run(tt.blockchain.String(), func(t *testing.T) {
+			asset := tt.blockchain.GetAssetIdentifier()
+			events := []*transactionsv2.Event{transferEvent(tt.sender, tt.hot, asset, "1")}
+			if tt.blockchain.IsBitcoinLike() {
+				events = []*transactionsv2.Event{transferEvent(tt.sender, "", asset, "1"), transferEvent("", tt.hot, asset, "1")}
+			}
+
+			mux := http.NewServeMux()
+			mux.Handle(transactionsv2connect.NewTransactionsServiceHandler(refundDeposit{tx: &transactionsv2.Transaction{
+				Hash: sourceHash, Confirmations: constants.GetMinConfirmations(tt.blockchain), Events: events,
+			}}))
+			srv := httptest.NewServer(mux)
+			t.Cleanup(srv.Close)
+
+			ctx := context.WithValue(t.Context(), constants.ProcessingIDParamName, "id")
+			ctx = context.WithValue(ctx, constants.ProcessingVersionParamName, "version")
+			proxy, err := eproxy.New(ctx, connectrpc_client.Config{Addr: srv.URL}, nil)
+			require.NoError(t, err)
+
+			s := &Service{config: &config.Config{}, store: refundStore{}, eproxySvc: proxy}
+			s.config.Transfers.RefundCooldown = cooldown
+			request := func() *CreateTransferRequest {
+				return &CreateTransferRequest{
+					Blockchain: tt.blockchain, FromAddresses: []string{tt.hot}, ToAddresses: []string{tt.sender},
+					AssetIdentifier: asset, Amount: decimal.NewNullDecimal(decimal.NewFromInt(1)), SourceTxHash: &sourceHash,
+				}
+			}
+
+			req := request()
+			require.ErrorIs(t, s.prepareRefund(ctx, req), rpccode.GetErrorByCode(rpccode.RPCCodeTwoFactorRequired))
+			require.Nil(t, req.executeAfter)
+
+			// the check of a refund does not need TOTP
+			req = request()
+			req.dryRun = true
+			require.NoError(t, s.prepareRefund(ctx, req))
+			require.True(t, req.refundToSender)
+
+			if tt.blockchain.IsBitcoinLike() {
+				return // needs the unspent outputs of the explorer
+			}
+			s.config.Transfers.RefundWithoutTOTP = true
+			req = request()
+			require.NoError(t, s.prepareRefund(ctx, req))
+			require.NotNil(t, req.executeAfter)
+			require.WithinDuration(t, time.Now().Add(cooldown), *req.executeAfter, time.Minute)
+		})
+	}
+}

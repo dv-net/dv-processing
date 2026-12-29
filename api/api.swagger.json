@@ -1511,7 +1511,7 @@
         },
         "to_sender": {
           "type": "boolean",
-          "title": "The destination is the sender of the deposit: the refund does not require TOTP"
+          "title": "The destination is the sender of the deposit: the refund does not require TOTP\nif the transfers.refund_without_totp setting is on"
         },
         "fee_balance": {
           "type": "string",
@@ -1580,7 +1580,7 @@
         },
         "totp": {
           "type": "string",
-          "title": "Owner's TOTP code. Required for withdrawals to external addresses and refunds\nto addresses other than the deposit sender. For refunds to the sender it skips the cooldown"
+          "title": "Owner's TOTP code. Required for withdrawals to external addresses and refunds.\nWith the transfers.refund_without_totp setting refunds to the deposit sender do not\nrequire it, then it skips the cooldown"
         }
       }
     },
@@ -1759,7 +1759,7 @@
         "TRANSFER_PURPOSE_REFUND"
       ],
       "default": "TRANSFER_PURPOSE_UNSPECIFIED",
-      "description": "- TRANSFER_PURPOSE_UNSPECIFIED: Regular transfer between owner's wallets (hot -\u003e cold/processing, etc.)\n - TRANSFER_PURPOSE_WITHDRAWAL: Withdrawal to an external address, requires TOTP and is executed immediately\n - TRANSFER_PURPOSE_REFUND: Refund of an incoming deposit (source_tx_hash) from a hot wallet.\nWithout TOTP it is allowed only back to the sender of the deposit and is executed\nafter the configured cooldown. With TOTP - to any external address, immediately",
+      "description": "- TRANSFER_PURPOSE_UNSPECIFIED: Regular transfer between owner's wallets (hot -\u003e cold/processing, etc.)\n - TRANSFER_PURPOSE_WITHDRAWAL: Withdrawal to an external address, requires TOTP and is executed immediately\n - TRANSFER_PURPOSE_REFUND: Refund of an incoming deposit (source_tx_hash) from a hot wallet.\nWithout TOTP it is allowed only with the transfers.refund_without_totp setting,\nback to the sender of the deposit, and is executed\nafter the configured cooldown. With TOTP - to any external address, immediately",
       "title": "Transfer purpose"
     },
     "processing.transfer.v1.TransferTransaction": {

@@ -220,7 +220,8 @@ const (
 	// Withdrawal to an external address, requires TOTP and is executed immediately
 	TransferPurpose_TRANSFER_PURPOSE_WITHDRAWAL TransferPurpose = 1
 	// Refund of an incoming deposit (source_tx_hash) from a hot wallet.
-	// Without TOTP it is allowed only back to the sender of the deposit and is executed
+	// Without TOTP it is allowed only with the transfers.refund_without_totp setting,
+	// back to the sender of the deposit, and is executed
 	// after the configured cooldown. With TOTP - to any external address, immediately
 	TransferPurpose_TRANSFER_PURPOSE_REFUND TransferPurpose = 2
 )
@@ -727,8 +728,9 @@ type CreateRequest struct {
 	// Required for refunds: hash of the incoming deposit to the from address.
 	// Amount must not exceed the deposited amount, one active refund per deposit
 	SourceTxHash *string `protobuf:"bytes,13,opt,name=source_tx_hash,json=sourceTxHash,proto3,oneof" json:"source_tx_hash,omitempty"`
-	// Owner's TOTP code. Required for withdrawals to external addresses and refunds
-	// to addresses other than the deposit sender. For refunds to the sender it skips the cooldown
+	// Owner's TOTP code. Required for withdrawals to external addresses and refunds.
+	// With the transfers.refund_without_totp setting refunds to the deposit sender do not
+	// require it, then it skips the cooldown
 	Totp          *string `protobuf:"bytes,14,opt,name=totp,proto3,oneof" json:"totp,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
@@ -1208,6 +1210,7 @@ type CheckRefundResponse struct {
 	// The fee is subtracted from the refund amount (refunds of the native coin)
 	FeeFromAmount bool `protobuf:"varint,2,opt,name=fee_from_amount,json=feeFromAmount,proto3" json:"fee_from_amount,omitempty"`
 	// The destination is the sender of the deposit: the refund does not require TOTP
+	// if the transfers.refund_without_totp setting is on
 	ToSender bool `protobuf:"varint,3,opt,name=to_sender,json=toSender,proto3" json:"to_sender,omitempty"`
 	// Native coin balance of the hot wallet that pays the fee (refunds of tokens only)
 	FeeBalance *string `protobuf:"bytes,4,opt,name=fee_balance,json=feeBalance,proto3,oneof" json:"fee_balance,omitempty"`

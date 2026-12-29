@@ -988,7 +988,7 @@ Service which provides system information
 | ----- | ---- | ----- | ----------- |
 | estimated_fee | [string](#string) | optional | Estimated network fee paid by the hot wallet in the native coin. Empty if it is calculated only on sending (btc like blockchains) |
 | fee_from_amount | [bool](#bool) |  | The fee is subtracted from the refund amount (refunds of the native coin) |
-| to_sender | [bool](#bool) |  | The destination is the sender of the deposit: the refund does not require TOTP |
+| to_sender | [bool](#bool) |  | The destination is the sender of the deposit: the refund does not require TOTP if the transfers.refund_without_totp setting is on |
 | fee_balance | [string](#string) | optional | Native coin balance of the hot wallet that pays the fee (refunds of tokens only) |
 | fee_shortage | [string](#string) | optional | Native coin to add to the hot wallet to pay the fee, &#34;0&#34; when the fee is covered (tokens only) |
 | activation_required | [bool](#bool) |  | TRON: the hot wallet is not activated, it must receive TRX before the refund |
@@ -1019,7 +1019,7 @@ Service which provides system information
 | fee_max | [string](#string) | optional |  |
 | purpose | [TransferPurpose](#processing-transfer-v1-TransferPurpose) |  |  |
 | source_tx_hash | [string](#string) | optional | Required for refunds: hash of the incoming deposit to the from address. Amount must not exceed the deposited amount, one active refund per deposit |
-| totp | [string](#string) | optional | Owner&#39;s TOTP code. Required for withdrawals to external addresses and refunds to addresses other than the deposit sender. For refunds to the sender it skips the cooldown |
+| totp | [string](#string) | optional | Owner&#39;s TOTP code. Required for withdrawals to external addresses and refunds. With the transfers.refund_without_totp setting refunds to the deposit sender do not require it, then it skips the cooldown |
 
 
 
@@ -1200,7 +1200,7 @@ Transfer purpose
 | ---- | ------ | ----------- |
 | TRANSFER_PURPOSE_UNSPECIFIED | 0 | Regular transfer between owner&#39;s wallets (hot -&gt; cold/processing, etc.) |
 | TRANSFER_PURPOSE_WITHDRAWAL | 1 | Withdrawal to an external address, requires TOTP and is executed immediately |
-| TRANSFER_PURPOSE_REFUND | 2 | Refund of an incoming deposit (source_tx_hash) from a hot wallet. Without TOTP it is allowed only back to the sender of the deposit and is executed after the configured cooldown. With TOTP - to any external address, immediately |
+| TRANSFER_PURPOSE_REFUND | 2 | Refund of an incoming deposit (source_tx_hash) from a hot wallet. Without TOTP it is allowed only with the transfers.refund_without_totp setting, back to the sender of the deposit, and is executed after the configured cooldown. With TOTP - to any external address, immediately |
 
 
 

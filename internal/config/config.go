@@ -38,6 +38,8 @@ type Config struct {
 	Transfers struct {
 		Enabled        bool          `yaml:"enabled" json:"enabled" usage:"allows to enable transfers service" default:"true" example:"true / false"`
 		RefundCooldown time.Duration `json:"refund_cooldown" yaml:"refund_cooldown" usage:"allow set time for holding refunded transfers" default:"6h" example:"24h"`
+		// dv-signer refuses such refunds unless its own policy.external.refund_without_totp is set
+		RefundWithoutTOTP bool `json:"refund_without_totp" yaml:"refund_without_totp" usage:"allows refunds to the deposit sender without TOTP, they are sent after refund_cooldown. dv-signer needs policy.external.refund_without_totp with the same value" default:"false" example:"true / false"`
 	}
 	UseCacheForWallets bool    `yaml:"use_cache_for_wallets" json:"use_cache_for_wallets" usage:"allows to use cache for wallets. this option is experimental" default:"true" example:"true / false"`
 	Updater            Updater `yaml:"updater"`

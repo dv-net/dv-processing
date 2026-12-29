@@ -88,6 +88,7 @@ func TestE2ETransfers(t *testing.T) {
 	}}
 	conf.Transfers.Enabled = true
 	conf.Transfers.RefundCooldown = time.Hour
+	conf.Transfers.RefundWithoutTOTP = true
 	conf.Blockchain.TON.Enabled = true
 	conf.ExplorerProxy.Addr = url
 

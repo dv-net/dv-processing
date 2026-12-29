@@ -182,6 +182,7 @@ interceptors:
 transfers:
   enabled: true
   refund_cooldown: 6h0m0s
+  refund_without_totp: false
 use_cache_for_wallets: true
 updater:
   base_url: http://localhost:8081

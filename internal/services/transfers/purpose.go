@@ -55,7 +55,8 @@ func (s *Service) prepareWithdrawal(ctx context.Context, req *CreateTransferRequ
 // prepareRefund checks the refunded deposit.
 //
 // With TOTP the refund is allowed to any external address and is executed immediately.
-// Without TOTP the refund is allowed only back to the sender of the deposit and is delayed by the cooldown.
+// Without TOTP the refund is allowed only with the refund_without_totp setting, back to the sender
+// of the deposit, and is delayed by the cooldown.
 func (s *Service) prepareRefund(ctx context.Context, req *CreateTransferRequest) error {
 	senders, err := s.verifyRefundSource(ctx, req)
 	if err != nil {
@@ -88,6 +89,11 @@ func (s *Service) prepareRefund(ctx context.Context, req *CreateTransferRequest)
 		return nil
 	}
 
+	if !s.config.Transfers.RefundWithoutTOTP {
+		return fmt.Errorf("refunds without TOTP are disabled (transfers.refund_without_totp): %w",
+			rpccode.GetErrorByCode(rpccode.RPCCodeTwoFactorRequired))
+	}
+
 	// a refund to a new address must be confirmed by the owner
 	if !req.refundToSender {
 		return fmt.Errorf(
@@ -100,8 +106,7 @@ func (s *Service) prepareRefund(ctx context.Context, req *CreateTransferRequest)
 		return err
 	}
 
-	executeAfter := now.Add(s.config.Transfers.RefundCooldown)
-	req.executeAfter = &executeAfter
+	req.executeAfter = new(now.Add(s.config.Transfers.RefundCooldown))
 
 	return nil
 }
